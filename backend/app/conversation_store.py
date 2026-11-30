@@ -51,6 +51,14 @@ class ConversationStore:
             """)
             connection.execute("CREATE INDEX IF NOT EXISTS messages_by_conversation ON conversation_messages(conversation_id, sequence)")
 
+    def recover_interrupted_messages(self):
+        """At single-worker API startup, any remaining pending prompt lost its handler."""
+        with closing(self._connect()) as connection, connection:
+            connection.execute("""
+                UPDATE conversation_messages SET status = 'failed'
+                WHERE role = 'user' AND status = 'pending'
+            """)
+
     def begin_message(self, conversation_id: str, message_id: str, prompt: str) -> str | None:
         """Save the prompt before inference; return a cached reply for an exact retry."""
         now = timestamp()

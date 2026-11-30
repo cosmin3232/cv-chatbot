@@ -29,6 +29,7 @@ def create_app(settings: Settings | None = None, transport: httpx.AsyncBaseTrans
         await asyncio.to_thread(app.state.job_store.initialize)
         app.state.conversation_store = ConversationStore(config.resolved_job_storage_path)
         await asyncio.to_thread(app.state.conversation_store.initialize)
+        await asyncio.to_thread(app.state.conversation_store.recover_interrupted_messages)
         async with httpx.AsyncClient(transport=transport) as client:
             app.state.client = client
             app.state.agent_lock = asyncio.Lock()

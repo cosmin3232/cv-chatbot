@@ -4,6 +4,7 @@ export type Conversation = {
   title: string;
   messages: ChatMessage[];
   draft: string;
+  retryMessage: ChatMessage | null;
   isLoading: boolean;
   error: string | null;
 };
@@ -12,6 +13,12 @@ export type Conversation = {
 export function createConversation(): Conversation {
   return {
     id: crypto.randomUUID(), title: "New conversation", messages: [],
-    draft: "", isLoading: false, error: null,
+    draft: "", retryMessage: null, isLoading: false, error: null,
   };
+}
+
+export function messageForSend(conversation: Conversation): ChatMessage {
+  const content = conversation.draft.trim();
+  if (conversation.retryMessage?.content === content) return conversation.retryMessage;
+  return { id: crypto.randomUUID(), role: "user", content };
 }

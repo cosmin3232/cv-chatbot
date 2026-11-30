@@ -37,10 +37,10 @@ The development virtual environment has already been created for this checkout.
 Install/start Ollama, then download the configured model:
 
 ```powershell
-ollama pull qwen3:4b
+ollama pull llama3.1:8b
 ```
 
-If Ollama is not already running, run `ollama serve` in another terminal. An existing model can be selected by setting `OLLAMA_MODEL` in `.env`. This checkout currently has `llama3.1:8b` installed, but it has not been benchmarked for this workload. No new model was downloaded during setup.
+If Ollama is not already running, run `ollama serve` in another terminal. To select another installed model, set `OLLAMA_MODEL` in `backend/.env` and restart FastAPI.
 
 ## Import and review your documents
 
@@ -95,7 +95,7 @@ The prompt excludes previous messages. History may contain only `user` and `assi
 
 The existing private SQLite database (`JOB_STORAGE_PATH`, default `backend/storage/job_descriptions.sqlite3`) now also contains `conversations` and `conversation_messages`. Existing job uploads are preserved. Each conversation has a UUID, title, and UTC timestamps. Each message has its own UUID, a conversation foreign key, role, content, timestamp, and status. An assistant message's `reply_to` references its user prompt. Messages are listed in insertion order; deleting a conversation through the owner command cascades to all its messages.
 
-A UUID is generated in the browser on every chat page mount (including refresh), and each **New conversation** click always generates another UUID, even if the previous conversation is empty. Switching sidebar entries retains their IDs. Empty conversations are registered in SQLite only when their first prompt is accepted. A prompt is archived as `pending` before inference; the reply and `completed` status are saved together before returning success. Model failures preserve the prompt as `failed`. Abrupt server termination can leave a `pending` record; a new message ID or a new conversation can still be used afterward. Requests rejected during input validation, rate limiting, busy checks, or missing-CV checks are not archived.
+A UUID is generated in the browser on every chat page mount (including refresh), and each **New conversation** click always generates another UUID, even if the previous conversation is empty. Switching sidebar entries retains their IDs. Empty conversations are registered in SQLite only when their first prompt is accepted. A prompt is archived as `pending` before inference; the reply and `completed` status are saved together before returning success. Model failures preserve the prompt as `failed`. On startup, the single FastAPI worker marks interrupted pending prompts as failed. Resending the same message ID retries the original prompt. Recovery itself does not submit inference jobs. Requests rejected during input validation, rate limiting, busy checks, or missing-CV checks are not archived.
 
 Conversation history still comes from the bounded `history` field for model context. Only actual prompts and model replies are archived; resubmitted history is not inserted as new messages. Browser history and drafts are in memory and are not restored after a refresh. Removing a chat from the browser sidebar does not remove the owner's archive. A cancelled browser request may still complete on the server and be archived. No public conversation listing, retrieval, or delete endpoints are exposed, and IDs do not act as authenticated recruiter accounts.
 
@@ -173,7 +173,7 @@ Export refuses to overwrite an existing file. Uploads remain until the owner del
 
 Uploads share the per-IP rate limit and have a separate one-at-a-time extraction lock. Hostile document parsing still needs process-level resource isolation and proxy request limits before public deployment. The frontend supports cancellation, errors and retry; browser cancellation does not guarantee an already submitted local model generation stops immediately.
 
-Live verification on this checkout succeeded for one FastAPI requirement using `llama3.1:8b`, `OLLAMA_NUM_GPU=0`, and an 8,192-token analysis context. It took about 120 seconds. Automatic GPU selection failed locally with a CUDA/PTX toolchain error. This single result does not establish accuracy or latency for longer descriptions; the configured default model remains `qwen3:4b` until explicitly changed or downloaded.
+Live verification on this checkout succeeded for one FastAPI requirement using `llama3.1:8b`, `OLLAMA_NUM_GPU=0`, and an 8,192-token analysis context. It took about 120 seconds. Automatic GPU selection failed locally with a CUDA/PTX toolchain error. Accuracy and latency for longer job descriptions still need evaluation.
 
 ## Tests
 

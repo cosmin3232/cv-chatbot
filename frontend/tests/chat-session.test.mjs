@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createConversation } from "../src/services/chat-session.ts";
+import { createConversation, messageForSend } from "../src/services/chat-session.ts";
 import { agentService } from "../src/services/agent-service.ts";
 
 test("each new conversation/session has its own UUID and isolated messages", () => {
@@ -26,4 +26,14 @@ test("multiple prompts retain the conversation UUID and distinct message IDs", a
   assert.ok(requests.every((request) => request.conversationId === session.id));
   assert.notEqual(requests[0].messageId, requests[1].messageId);
   assert.notEqual(createConversation().id, session.id);
+});
+
+test("only the same failed prompt in the same conversation reuses its ID", () => {
+  const conversation = { ...createConversation(), draft: "What projects?" };
+  const first = messageForSend(conversation);
+  const retry = { ...conversation, retryMessage: first };
+  assert.equal(messageForSend({ ...retry, draft: " What projects? " }).id, first.id);
+  assert.notEqual(messageForSend({ ...retry, draft: "What skills?" }).id, first.id);
+  assert.notEqual(messageForSend({ ...createConversation(), draft: first.content }).id, first.id);
+  assert.notEqual(messageForSend({ ...retry, retryMessage: null }).id, first.id);
 });

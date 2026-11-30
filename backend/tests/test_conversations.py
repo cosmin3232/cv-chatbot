@@ -55,6 +55,31 @@ def test_conversation_contains_multiple_messages_and_survives_restart(config):
             assert client.get(path).status_code == 404
 
 
+def test_restart_makes_an_interrupted_prompt_retryable_without_duplicate_rows(config):
+    body = request_body(str(uuid4()))
+    store = ConversationStore(config.resolved_job_storage_path)
+    store.initialize()
+    store.begin_message(body["conversationId"], body["messageId"], body["prompt"])
+    # Opening the archive for owner commands must not interfere with a live request.
+    store.initialize()
+    assert store.get_conversation(body["conversationId"])["messages"][0]["status"] == "pending"
+
+    calls = []
+
+    def respond(request):
+        calls.append(request)
+        return httpx.Response(200, json={"message": {"content": "Recovered reply"}})
+
+    with TestClient(create_app(config, httpx.MockTransport(respond))) as client:
+        assert store.get_conversation(body["conversationId"])["messages"][0]["status"] == "failed"
+        for _ in range(2):
+            assert client.post("/api/chat", json=body).json() == {"content": "Recovered reply"}
+        messages = store.get_conversation(body["conversationId"])["messages"]
+        assert len(calls) == 1
+        assert [m["status"] for m in messages] == ["completed", "completed"]
+        assert messages[0]["id"] == messages[1]["reply_to"] == body["messageId"]
+
+
 def test_user_prompt_is_saved_before_inference(config):
     conversation_id = str(uuid4())
     store = ConversationStore(config.resolved_job_storage_path)

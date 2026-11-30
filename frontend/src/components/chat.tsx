@@ -13,7 +13,7 @@ import { ScrollButton } from "@/components/ui/scroll-button";
 import { cn } from "@/lib/utils";
 import { agentService } from "@/services/agent-service";
 import { HttpError } from "@/services/http-client";
-import { createConversation, type ChatMessage, type Conversation } from "@/services/chat-session";
+import { createConversation, messageForSend, type ChatMessage, type Conversation } from "@/services/chat-session";
 
 
 const suggestions = [
@@ -84,12 +84,13 @@ function ChatWorkspace({ initialConversation }: { initialConversation: Conversat
     if (!content || requests.current.has(conversationId)) return;
     const controller = new AbortController();
     requests.current.set(conversationId, controller);
-    const message: ChatMessage = { id: crypto.randomUUID(), role: "user", content };
+    const message = messageForSend(active);
     setConversations((previous) => previous.map((conversation) => conversation.id === conversationId ? {
       ...conversation,
       title: conversation.messages.length ? conversation.title : content.slice(0, 60),
       messages: [...conversation.messages, message],
       draft: "",
+      retryMessage: null,
       isLoading: true,
       error: null,
     } : conversation));
@@ -114,7 +115,7 @@ function ChatWorkspace({ initialConversation }: { initialConversation: Conversat
           ? "The assistant is busy or not configured yet. Please try again shortly."
           : "The assistant couldn't respond. Check the connection and try again.";
       setConversations((previous) => previous.map((conversation) => conversation.id === conversationId ? {
-        ...conversation, isLoading: false, draft: content,
+        ...conversation, isLoading: false, draft: content, retryMessage: message,
         messages: conversation.messages.filter((entry) => entry.id !== message.id),
         error: `${reason} Your prompt is back in the input.`,
       } : conversation));

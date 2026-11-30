@@ -158,6 +158,30 @@ you no longer need it, and remove only resources you own.
 
 ## Development checks and evidence
 
+To exercise the recruiter journey on a Windows host, use the production frontend
+with Edge and a single local FastAPI process. From the repository root in PowerShell:
+
+```powershell
+Push-Location frontend
+$env:NEXT_PUBLIC_API_URL = "http://localhost:8000"
+npm run build
+Pop-Location
+backend/.venv/Scripts/python.exe -m pip install -e "./backend[verification]"
+backend/.venv/Scripts/python.exe backend/scripts/verify_recruiter_journey.py --provider ollama
+```
+
+Ports 3000 and 8000 must be available. The script starts both services on loopback,
+uses a fictional CV and Word file, checks the rendered chat and evidence report,
+then restarts the API and verifies the original file, extracted text, and chat
+messages in SQLite. Each run keeps its own archive and service logs under
+`backend/storage/verification/`. Local inference uses the configured Ollama model.
+
+For the deployed worker, repeat with `--provider runpod` after configuring the
+backend credentials. To verify a cold start, first check that the endpoint has
+zero running workers. After the last job, check the endpoint's worker count
+again after its idle timeout. The browser run exercises the configured provider;
+worker counts must be observed separately on Runpod.
+
 From `backend`:
 
 ```powershell
@@ -170,10 +194,12 @@ secret redaction, and retaining local Ollama behavior. Model calls and Runpod HT
 are mocked: they do not establish GPU compatibility, model quality, cold-start
 latency, SDK runtime behavior, or a successful cloud deployment.
 
-This implementation was authored and locally contract-tested. Image build, real
-container inference, GPU inference, and Runpod end-to-end verification remain to be
-performed; the local Docker engine was unavailable during implementation. No cloud
-resource was provisioned by these checks.
+On November 30, 2026 the browser journey passed on Windows with the production
+Next.js build, Edge, FastAPI, and local CPU inference using `llama3.1:8b`. The
+report marked the FastAPI requirement as supported and cited the fixture CV.
+The restart check recovered the completed chat and original upload from SQLite.
+The worker image build, GPU inference, and Runpod cold start and scale-down
+still require live verification.
 
 References: [Runpod queue workers](https://docs.runpod.io/serverless/workers/handler-functions),
 [request protocol](https://docs.runpod.io/serverless/endpoints/send-requests),

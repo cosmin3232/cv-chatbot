@@ -16,7 +16,7 @@ class Settings(BaseSettings):
     # Includes queueing and cold start, rather than just model execution.
     runpod_timeout_seconds: float = Field(default=300, gt=0, le=300)
     ollama_url: str = "http://127.0.0.1:11434"
-    ollama_model: str = "qwen3:4b"
+    ollama_model: str = "llama3.1:8b"
     ollama_num_gpu: int | None = Field(default=None, ge=0, le=256)
     ollama_timeout_seconds: float = Field(default=120, gt=0, le=300)
     frontend_origin: str = "http://localhost:3000"
