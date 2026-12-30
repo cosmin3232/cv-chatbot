@@ -120,7 +120,8 @@ def main():
     document = Document()
     document.add_paragraph(JOB)
     document.save(job)
-    env = {**os.environ, "INFERENCE_PROVIDER": args.provider, "KNOWLEDGE_PATH": str(knowledge),
+    env = {**os.environ, "INFERENCE_PROVIDER": args.provider,
+           "JOB_MATCH_PROVIDER": "default", "KNOWLEDGE_PATH": str(knowledge),
            "JOB_STORAGE_PATH": str(db), "FRONTEND_ORIGIN": UI, "OLLAMA_TIMEOUT_SECONDS": "300",
            "JOB_MATCH_TIMEOUT_SECONDS": "600"}
     if args.provider == "ollama":

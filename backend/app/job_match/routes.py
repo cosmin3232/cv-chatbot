@@ -19,7 +19,8 @@ async def job_match(payload: JobMatchRequest, request: Request):
             # Includes extraction, comparison, and any correction attempts.
             async with (metered_inference(request, "job_match") as meter,
                         asyncio.timeout(state.settings.job_match_timeout_seconds)):
-                call = (ClaudeAnalyst(state.claude, state.settings, meter) if state.claude is not None
+                call = (ClaudeAnalyst(state.claude, state.settings, meter)
+                        if state.settings.provider_for("job_match") == "anthropic"
                         else partial(structured_call, state.client, state.settings))
                 return await analyze_job_match(call, payload.jobDescription, knowledge)
         except TooManyRequirements as exc:

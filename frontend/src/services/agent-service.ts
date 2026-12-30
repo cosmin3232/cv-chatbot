@@ -33,7 +33,7 @@ async function sendPrompt(
     characters += message.content.length;
   }
   const response = await postJson<unknown>(`${baseUrl}/api/chat`, { ...request, history }, {
-    // Includes the backend's 300-second Runpod queue/cold-start budget.
+    // Covers the backend's slowest provider: Runpod can queue and start for 300 seconds.
     signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(310_000)]) : AbortSignal.timeout(310_000),
   });
   if (typeof response !== "object" || response === null || !("content" in response) || typeof response.content !== "string" || !response.content.trim()) {

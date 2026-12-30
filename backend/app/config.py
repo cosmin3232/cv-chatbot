@@ -10,7 +10,8 @@ BACKEND_DIR = Path(__file__).resolve().parents[1]
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=BACKEND_DIR / ".env", extra="ignore", hide_input_in_errors=True)
 
-    inference_provider: Literal["ollama", "runpod"] = "ollama"
+    # Runs chat, and job analysis unless job_match_provider says otherwise.
+    inference_provider: Literal["ollama", "runpod", "anthropic"] = "ollama"
     runpod_endpoint_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]+$")
     runpod_api_key: SecretStr | None = None
     # Includes queueing and cold start, rather than just model execution.
@@ -21,11 +22,12 @@ class Settings(BaseSettings):
     daily_gpu_minutes: float = Field(default=60, ge=0, le=1440)
     daily_chats_per_visitor: int = Field(default=30, ge=1)
     daily_job_matches_per_visitor: int = Field(default=5, ge=1)
-    # "anthropic" sends job analysis to Claude; "default" uses inference_provider, as chat does.
+    # "anthropic" sends only job analysis to Claude; "default" uses inference_provider, as chat does.
     job_match_provider: Literal["default", "anthropic"] = "default"
     anthropic_api_key: SecretStr | None = None
     claude_model: Literal["claude-haiku-5-5", "claude-sonnet-5-6", "claude-opus-5-6"] = "claude-haiku-5-5"
-    # Shared by all visitors per UTC day; 0 pauses job analysis with Claude.
+    claude_chat_timeout_seconds: float = Field(default=60, gt=0, le=300)
+    # Shared by all visitors for chat and job analysis per UTC day; 0 pauses everything on Claude.
     daily_claude_dollars: float = Field(default=1, ge=0, le=100)
     # Uploads are saved to disk, so these apply with every provider.
     daily_uploads_per_visitor: int = Field(default=10, ge=1)
@@ -54,10 +56,10 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def require_anthropic_credentials(self):
-        if self.job_match_provider == "anthropic" and (
+        if self.uses_claude and (
             not self.anthropic_api_key or not self.anthropic_api_key.get_secret_value().strip()
         ):
-            raise ValueError("Job analysis with Claude requires ANTHROPIC_API_KEY in backend configuration.")
+            raise ValueError("Using Claude requires ANTHROPIC_API_KEY in backend configuration.")
         return self
 
     def provider_for(self, kind: str) -> str:
@@ -66,8 +68,17 @@ class Settings(BaseSettings):
         return self.inference_provider
 
     @property
+    def uses_claude(self) -> bool:
+        return "anthropic" in (self.inference_provider, self.job_match_provider)
+
+    @property
+    def chat_model(self) -> str:
+        return self.claude_model if self.inference_provider == "anthropic" else self.ollama_model
+
+    @property
     def chat_timeout_seconds(self) -> float:
-        return self.runpod_timeout_seconds if self.inference_provider == "runpod" else self.ollama_timeout_seconds
+        return {"ollama": self.ollama_timeout_seconds, "runpod": self.runpod_timeout_seconds,
+                "anthropic": self.claude_chat_timeout_seconds}[self.inference_provider]
 
     @property
     def resolved_knowledge_path(self) -> Path:

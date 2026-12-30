@@ -3,7 +3,6 @@
 import asyncio
 from collections import deque
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
 from ipaddress import IPv6Address, IPv6Network, ip_address
 import logging
 import sqlite3
@@ -13,19 +12,18 @@ from typing import Literal
 import httpx
 from fastapi import HTTPException, Request
 
+from .claude import Meter, reserve_dollars
 from .knowledge import load_knowledge
 from .inference import InferenceError
 
 logger = logging.getLogger(__name__)
 RequestKind = Literal["chat", "job_match"]
-# Charged until the first Claude call replaces it, in case the process stops meanwhile.
-CLAUDE_RESERVE_DOLLARS = 0.7
+# Claude has no single GPU to share, so several visitors can chat at once.
+CLAUDE_CHATS_AT_ONCE = 5
 
 
-@dataclass
-class Meter:
-    """What one request has spent with a provider that bills in dollars."""
-    dollars: float = 0
+def claude_slots() -> dict[RequestKind, asyncio.Semaphore]:
+    return {"chat": asyncio.Semaphore(CLAUDE_CHATS_AT_ONCE), "job_match": asyncio.Semaphore(1)}
 
 
 def visitor_address(request: Request) -> str:
@@ -99,15 +97,14 @@ async def enforce_daily_limits(request: Request, kind: RequestKind):
     }[kind]
     if requests >= allowed:
         raise HTTPException(429, f"You have reached today's limit of {allowed} {label}. Please come back tomorrow.")
-    if provider == "anthropic" and dollars >= config.daily_claude_dollars:
-        raise HTTPException(429, "Job analysis has reached its usage limit for today. Please come back tomorrow.")
-    if provider == "runpod" and gpu_seconds >= config.daily_gpu_minutes * 60:
+    if (provider == "anthropic" and dollars >= config.daily_claude_dollars
+            or provider == "runpod" and gpu_seconds >= config.daily_gpu_minutes * 60):
         raise HTTPException(429, "The assistant has reached its usage limit for today. Please come back tomorrow.")
 
 
 @asynccontextmanager
 async def metered_inference(request: Request, kind: RequestKind):
-    """Record one billed request. Use inside agent_session, whose lock keeps the check valid."""
+    """Record one billed request. Use inside agent_session, which checks the limits first."""
     config = request.app.state.settings
     provider, meter = config.provider_for(kind), Meter()
     if provider == "ollama":
@@ -115,7 +112,7 @@ async def metered_inference(request: Request, kind: RequestKind):
         return
     store = request.app.state.usage_store
     longest = config.chat_timeout_seconds if kind == "chat" else config.job_match_timeout_seconds
-    reserved = ((0, CLAUDE_RESERVE_DOLLARS) if provider == "anthropic" else (longest + config.runpod_idle_seconds, 0))
+    reserved = ((0, reserve_dollars(config, kind)) if provider == "anthropic" else (longest + config.runpod_idle_seconds, 0))
     usage_id = await _usage(store.start, visitor_address(request), kind, *reserved)
     started = monotonic()
     try:
@@ -139,11 +136,11 @@ async def agent_session(request: Request, kind: RequestKind):
     except ValueError as exc:
         raise HTTPException(503, str(exc)) from exc
 
-    # Claude does not use the GPU, so an analysis there never blocks chat.
-    lock = state.claude_lock if config.provider_for(kind) == "anthropic" else state.agent_lock
-    if lock.locked():
+    # Concurrent Claude chats can pass a daily limit by at most the number of slots.
+    slot = state.claude_slots[kind] if config.provider_for(kind) == "anthropic" else state.agent_lock
+    if slot.locked():
         raise HTTPException(503, "The agent is busy. Please try again shortly.", headers={"Retry-After": "3"})
-    async with lock:
+    async with slot:
         await enforce_daily_limits(request, kind)
         try:
             yield knowledge

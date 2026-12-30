@@ -8,11 +8,11 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 
 from .agent import ask_agent
+from .claude import create_client
 from .config import Settings
 from .knowledge import load_knowledge
 from .models import ChatRequest, ChatResponse
-from .runtime import agent_session, metered_inference
-from .job_match.claude import create_client
+from .runtime import agent_session, claude_slots, metered_inference
 from .job_match.routes import router as job_match_router
 from .job_match.uploads import RequestBodyLimit, router as upload_router
 from .job_store import JobStore
@@ -38,7 +38,7 @@ def create_app(settings: Settings | None = None, transport: httpx.AsyncBaseTrans
             app.state.client = client
             app.state.claude = create_client(config)
             app.state.agent_lock = asyncio.Lock()
-            app.state.claude_lock = asyncio.Lock()
+            app.state.claude_slots = claude_slots()
             app.state.document_lock = asyncio.Lock()
             app.state.requests = {}
             try:
@@ -67,7 +67,7 @@ def create_app(settings: Settings | None = None, transport: httpx.AsyncBaseTrans
         except ValueError:
             knowledge_ready = False
         # Liveness/configuration only; this does not contact or wake the model.
-        return {"status": "ok", "knowledgeReady": knowledge_ready, "model": config.ollama_model,
+        return {"status": "ok", "knowledgeReady": knowledge_ready, "model": config.chat_model,
                 "inferenceProvider": config.inference_provider,
                 "jobMatchProvider": config.provider_for("job_match")}
 
@@ -86,8 +86,8 @@ def create_app(settings: Settings | None = None, transport: httpx.AsyncBaseTrans
             if cached is not None:
                 return ChatResponse(content=cached)
             try:
-                async with metered_inference(request, "chat"):
-                    content = await ask_agent(app.state.client, config, payload, knowledge)
+                async with metered_inference(request, "chat") as meter:
+                    content = await ask_agent(app.state.client, config, payload, knowledge, app.state.claude, meter)
                 await asyncio.to_thread(store.complete_message, conversation_id, message_id, content)
             except (Exception, asyncio.CancelledError) as exc:
                 try:

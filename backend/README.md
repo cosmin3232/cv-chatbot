@@ -111,7 +111,7 @@ Owner commands, run locally from `backend`:
 
 Requests allow at most 2,000 prompt characters, 12 history messages, and 4,000 total history characters. The frontend retains only a contiguous recent history within those limits. Chat uses the same context window as job analysis (`JOB_MATCH_CONTEXT_TOKENS`, default 16,384 tokens) and a 400-token output limit. Character limits are conservative estimates, not exact token counts; test with the actual documents and languages before deployment.
 
-One agent request runs at a time per API process. Chat and job analysis share the generation lock and the default per-IP limit of 20 requests per minute (429). Busy requests return 503. Model timeouts return 504, Ollama connectivity errors 503, and invalid upstream responses 502. Deleting a conversation cancels the browser request; an already running server generation may finish until the server timeout.
+With Ollama or Runpod, one agent request runs at a time per API process. Chat and job analysis share the generation lock and the default per-IP limit of 20 requests per minute (429). Busy requests return 503. Model timeouts return 504, Ollama connectivity errors 503, and invalid upstream responses 502. Deleting a conversation cancels the browser request; an already running server generation may finish until the server timeout.
 
 ## Daily Runpod limits
 
@@ -128,20 +128,22 @@ Usage is stored in the private SQLite database, so restarting does not reset it.
 
 Visitors are identified by IP address (IPv6 by `/64` network). Addresses from earlier days are deleted by the next billed request. Behind a reverse proxy, Uvicorn reads `X-Forwarded-For` only from trusted proxies: `127.0.0.1` by default, otherwise set `--forwarded-allow-ips` to the proxy's address. Do not use `*`, which lets visitors invent addresses. If this is wrong, everyone shares one visitor's limits.
 
-## Job analysis with Claude (optional)
+## Claude (hosted by Anthropic)
 
-Job analysis can use Anthropic's hosted Claude models while chat stays on Runpod or Ollama. Create an API key in the [Claude Console](https://platform.claude.com/), then set these in `backend/.env` and restart the backend:
+Chat and job analysis can use Anthropic's hosted Claude models, which need no GPU and have no cold start. Create an API key in the [Claude Console](https://platform.claude.com/), then set these in `backend/.env` and restart the backend:
 
 | Setting | Default | Purpose |
 | --- | --- | --- |
-| `JOB_MATCH_PROVIDER` | `default` | `anthropic` sends job analysis to Claude; `default` uses `INFERENCE_PROVIDER` |
-| `ANTHROPIC_API_KEY` | none | Required with `anthropic`; keep it only in `backend/.env` |
+| `INFERENCE_PROVIDER` | `ollama` | `anthropic` uses Claude for chat and job analysis; `runpod` or `ollama` switches back |
+| `JOB_MATCH_PROVIDER` | `default` | `anthropic` keeps job analysis on Claude when chat uses another provider |
+| `ANTHROPIC_API_KEY` | none | Required for Claude; keep it only in `backend/.env` |
 | `CLAUDE_MODEL` | `claude-haiku-5-5` | Or `claude-sonnet-5-6` or `claude-opus-5-6`, which are stronger but cost about 20 and 40 times as much |
-| `DAILY_CLAUDE_DOLLARS` | 1 | Estimated spending by all visitors per UTC day; `0` pauses analysis |
+| `CLAUDE_CHAT_TIMEOUT_SECONDS` | 60 | Limit for each attempt at a chat answer |
+| `DAILY_CLAUDE_DOLLARS` | 1 | Estimated spending by all visitors on chat and analysis per UTC day; `0` pauses both |
 
-`DAILY_JOB_MATCHES_PER_VISITOR` still applies, but the GPU budget does not. Costs are estimated from the tokens each response reports and the prices in `app/job_match/claude.py`; update those if prices change. An analysis already running may finish, so the total can pass the limit by one analysis. Also set a monthly spend limit in the Console and keep auto-reload off: that is the hard cap if the key leaks.
+There is no automatic failover between providers. The per-visitor daily limits still apply, but the GPU budget does not. Costs are estimated from the tokens each response reports and the prices in `app/claude.py`; update those if prices change. Requests already running may finish, so the total can pass the limit slightly. Also set a monthly spend limit in the Console and keep auto-reload off: that is the hard cap if the key leaks.
 
-The job description and the reviewed CV text are sent to Anthropic. Opus and Sonnet requests that a safety filter declines are retried on another Claude model by Anthropic; Haiku has no such fallback. Claude analyses run one at a time but do not block chat. To go back, set `JOB_MATCH_PROVIDER=default` and restart.
+The reviewed CV text, chat messages and job descriptions are sent to Anthropic. Opus and Sonnet requests that a safety filter declines are retried on another Claude model by Anthropic; Haiku has no such fallback. Up to five visitors can chat at once, and one analysis runs at a time.
 
 ## Job-match analysis (text input)
 

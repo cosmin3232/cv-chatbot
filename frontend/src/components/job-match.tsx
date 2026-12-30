@@ -109,7 +109,7 @@ export function JobMatch() {
               <Button disabled={Boolean(phase) || text.trim().length < 30} onClick={() => void run()} className="h-10 gap-2 px-4"><FileSearch className="size-4" />Analyze fit</Button>
               {phase && <Button variant="outline" onClick={cancel}>Cancel</Button>}
             </div>
-            <p role="status" className="mt-4 text-xs leading-5 text-muted-foreground">{phase === "uploading" ? "Extracting and saving your document..." : phase === "analyzing" ? "Extracting requirements and comparing CV evidence. This can take a few minutes." : `Up to ${MAX_REQUIREMENTS} distinct requirements per analysis. Missing details stay unknown.`}</p>
+            <p role="status" className="mt-4 text-xs leading-5 text-muted-foreground">{phase === "uploading" ? "Extracting and saving your document..." : phase === "analyzing" ? "Extracting requirements and comparing CV evidence. This usually takes less than a minute." : `Up to ${MAX_REQUIREMENTS} distinct requirements per analysis. Missing details stay unknown.`}</p>
           </section>
 
           <section ref={reportRef} tabIndex={-1} aria-labelledby="report-title" className="min-w-0 rounded-2xl border bg-background p-5 outline-none sm:p-6 focus-visible:ring-2 focus-visible:ring-ring">
