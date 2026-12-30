@@ -79,3 +79,9 @@ test("backend errors and invalid upload previews propagate", async (t) => {
   t.mock.method(globalThis, "fetch", async () => Response.json({ text: "", warnings: [] }));
   await assert.rejects(jobMatchService.extract(new File(["test"], "job.pdf")), /invalid document preview/);
 });
+
+test("reports accept up to 25 requirements", () => {
+  const withCount = (count) => ({ ...report(), strengths: [], gaps: [], requirements: Array.from({ length: count }, (_, index) => ({ ...report().requirements[0], id: `req-${index + 1}` })) });
+  assert.equal(parseJobMatchReport(withCount(25)).requirements.length, 25);
+  assert.throws(() => parseJobMatchReport(withCount(26)), /invalid report/);
+});

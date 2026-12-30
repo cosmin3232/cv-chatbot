@@ -119,7 +119,7 @@ With `INFERENCE_PROVIDER=runpod`, the backend also limits spending per UTC day. 
 
 | Setting | Default | Purpose |
 | --- | --- | --- |
-| `DAILY_GPU_MINUTES` | 60 | Shared by all visitors; `0` pauses the AI |
+| `DAILY_GPU_MINUTES` | 60 | Shared by all visitors; `0` pauses everything that uses Runpod |
 | `DAILY_CHATS_PER_VISITOR` | 30 | Chat requests per visitor |
 | `DAILY_JOB_MATCHES_PER_VISITOR` | 5 | Job analyses per visitor |
 | `RUNPOD_IDLE_SECONDS` | 30 | Added to every request; match the endpoint's idle timeout |
@@ -127,6 +127,21 @@ With `INFERENCE_PROVIDER=runpod`, the backend also limits spending per UTC day. 
 Usage is stored in the private SQLite database, so restarting does not reset it. GPU time is estimated from request duration, including the queue, plus idle seconds; it is not Runpod's bill and normally overcounts. A request already running may finish, so the total can pass the budget by one request. Failed requests count, while saved replies returned for a retry do not. If usage cannot be read or saved, requests are refused. Reaching a limit returns 429 with a message the frontend shows.
 
 Visitors are identified by IP address (IPv6 by `/64` network). Addresses from earlier days are deleted by the next billed request. Behind a reverse proxy, Uvicorn reads `X-Forwarded-For` only from trusted proxies: `127.0.0.1` by default, otherwise set `--forwarded-allow-ips` to the proxy's address. Do not use `*`, which lets visitors invent addresses. If this is wrong, everyone shares one visitor's limits.
+
+## Job analysis with Claude (optional)
+
+Job analysis can use Anthropic's hosted Claude models while chat stays on Runpod or Ollama. Create an API key in the [Claude Console](https://platform.claude.com/), then set these in `backend/.env` and restart the backend:
+
+| Setting | Default | Purpose |
+| --- | --- | --- |
+| `JOB_MATCH_PROVIDER` | `default` | `anthropic` sends job analysis to Claude; `default` uses `INFERENCE_PROVIDER` |
+| `ANTHROPIC_API_KEY` | none | Required with `anthropic`; keep it only in `backend/.env` |
+| `CLAUDE_MODEL` | `claude-haiku-5-5` | Or `claude-sonnet-5-6` or `claude-opus-5-6`, which are stronger but cost about 20 and 40 times as much |
+| `DAILY_CLAUDE_DOLLARS` | 1 | Estimated spending by all visitors per UTC day; `0` pauses analysis |
+
+`DAILY_JOB_MATCHES_PER_VISITOR` still applies, but the GPU budget does not. Costs are estimated from the tokens each response reports and the prices in `app/job_match/claude.py`; update those if prices change. An analysis already running may finish, so the total can pass the limit by one analysis. Also set a monthly spend limit in the Console and keep auto-reload off: that is the hard cap if the key leaks.
+
+The job description and the reviewed CV text are sent to Anthropic. Opus and Sonnet requests that a safety filter declines are retried on another Claude model by Anthropic; Haiku has no such fallback. Claude analyses run one at a time but do not block chat. To go back, set `JOB_MATCH_PROVIDER=default` and restart.
 
 ## Job-match analysis (text input)
 
@@ -145,7 +160,7 @@ The report contains `jobTitle`, `summary`, `requirements`, `strengths`, `gaps`, 
 
 Analysis has two stages: extract requirements from the description, then compare them against server-provided CV sections. Ollama receives JSON schemas, and Pydantic validates its output. The server verifies each requirement on its own. Excerpts must appear in the description and candidate quotes in the CV (ignoring whitespace); a quote cited under the wrong section is moved to the right one, and unverifiable quotes are never published. Requirements that fail are sent once more on their own with an explanation, and are marked unknown if they still fail. Extracted items that are duplicates or not in the description are left out, and the report's limitations say how many. This makes two model calls normally, at most four with corrections. If nothing can be verified, the API returns 502; incomplete token-limited output is never used. The backend log records how many items failed, without document text.
 
-Input is limited to 30–8,000 characters. Up to 12 distinct requirements are supported; if the extraction model reports more, the API returns 422 and asks for a narrower description. Quote presence and schema validation cannot guarantee correct interpretations or complete extraction. In particular, a model could still mislabel a requirement or overlook one; use the manual evaluation cases in `examples/job-match-evaluation.md` before relying on results. No hiring decision or probability score is returned.
+Input is limited to 30–8,000 characters. Up to 25 distinct requirements are supported; if the extraction model reports more, the API returns 422 and asks for a narrower description. Quote presence and schema validation cannot guarantee correct interpretations or complete extraction. In particular, a model could still mislabel a requirement or overlook one; use the manual evaluation cases in `examples/job-match-evaluation.md` before relying on results. No hiring decision or probability score is returned.
 
 Job-analysis settings (also listed in `.env.example`):
 

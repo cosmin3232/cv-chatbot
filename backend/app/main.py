@@ -12,6 +12,7 @@ from .config import Settings
 from .knowledge import load_knowledge
 from .models import ChatRequest, ChatResponse
 from .runtime import agent_session, metered_inference
+from .job_match.claude import create_client
 from .job_match.routes import router as job_match_router
 from .job_match.uploads import RequestBodyLimit, router as upload_router
 from .job_store import JobStore
@@ -35,10 +36,16 @@ def create_app(settings: Settings | None = None, transport: httpx.AsyncBaseTrans
         await asyncio.to_thread(app.state.usage_store.initialize)
         async with httpx.AsyncClient(transport=transport) as client:
             app.state.client = client
+            app.state.claude = create_client(config)
             app.state.agent_lock = asyncio.Lock()
+            app.state.claude_lock = asyncio.Lock()
             app.state.document_lock = asyncio.Lock()
             app.state.requests = {}
-            yield
+            try:
+                yield
+            finally:
+                if app.state.claude is not None:
+                    await app.state.claude.close()
 
     app = FastAPI(title="CV Chatbot API", lifespan=lifespan)
     app.state.settings = config
@@ -61,7 +68,8 @@ def create_app(settings: Settings | None = None, transport: httpx.AsyncBaseTrans
             knowledge_ready = False
         # Liveness/configuration only; this does not contact or wake the model.
         return {"status": "ok", "knowledgeReady": knowledge_ready, "model": config.ollama_model,
-                "inferenceProvider": config.inference_provider}
+                "inferenceProvider": config.inference_provider,
+                "jobMatchProvider": config.provider_for("job_match")}
 
     @app.post("/api/chat", response_model=ChatResponse)
     async def chat(payload: ChatRequest, request: Request):

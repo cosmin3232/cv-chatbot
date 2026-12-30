@@ -115,8 +115,8 @@ def test_unfinished_request_keeps_the_maximum_charged(settings):
     store = UsageStore(settings.resolved_job_storage_path)
     store.initialize()
     store.start("203.0.113.1", "chat", 330)  # A crash means finish() never runs.
-    assert store.used_today("203.0.113.1", "chat") == (1, 1, 330)
-    assert store.used_today("203.0.113.2", "chat") == (0, 1, 330)
+    assert store.used_today("203.0.113.1", "chat") == (1, 1, 330, 0)
+    assert store.used_today("203.0.113.2", "chat") == (0, 1, 330, 0)
 
 
 def test_timed_out_job_is_charged_for_its_time(settings):

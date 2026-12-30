@@ -3,6 +3,7 @@
 import asyncio
 from collections import deque
 from contextlib import asynccontextmanager
+from dataclasses import dataclass
 from ipaddress import IPv6Address, IPv6Network, ip_address
 import logging
 import sqlite3
@@ -17,6 +18,14 @@ from .inference import InferenceError
 
 logger = logging.getLogger(__name__)
 RequestKind = Literal["chat", "job_match"]
+# Charged until the first Claude call replaces it, in case the process stops meanwhile.
+CLAUDE_RESERVE_DOLLARS = 0.7
+
+
+@dataclass
+class Meter:
+    """What one request has spent with a provider that bills in dollars."""
+    dollars: float = 0
 
 
 def visitor_address(request: Request) -> str:
@@ -64,7 +73,7 @@ async def _usage(method, *args):
 
 async def enforce_upload_limits(request: Request):
     config, store = request.app.state.settings, request.app.state.usage_store
-    uploads, all_uploads, _ = await _usage(store.used_today, visitor_address(request), "upload")
+    uploads, all_uploads, _, _ = await _usage(store.used_today, visitor_address(request), "upload")
     if uploads >= config.daily_uploads_per_visitor:
         raise HTTPException(429, f"You have reached today's limit of {config.daily_uploads_per_visitor} uploads. "
                                  "You can still paste the job description as text.")
@@ -74,14 +83,15 @@ async def enforce_upload_limits(request: Request):
 
 async def record_upload(request: Request):
     """Call before extracting and while holding document_lock, so the check above stays valid."""
-    await _usage(request.app.state.usage_store.start, visitor_address(request), "upload", 0)
+    await _usage(request.app.state.usage_store.start, visitor_address(request), "upload")
 
 
 async def enforce_daily_limits(request: Request, kind: RequestKind):
     config = request.app.state.settings
-    if config.inference_provider != "runpod":
+    provider = config.provider_for(kind)
+    if provider == "ollama":
         return
-    requests, _, gpu_seconds = await _usage(
+    requests, _, gpu_seconds, dollars = await _usage(
         request.app.state.usage_store.used_today, visitor_address(request), kind)
     allowed, label = {
         "chat": (config.daily_chats_per_visitor, "questions"),
@@ -89,7 +99,9 @@ async def enforce_daily_limits(request: Request, kind: RequestKind):
     }[kind]
     if requests >= allowed:
         raise HTTPException(429, f"You have reached today's limit of {allowed} {label}. Please come back tomorrow.")
-    if gpu_seconds >= config.daily_gpu_minutes * 60:
+    if provider == "anthropic" and dollars >= config.daily_claude_dollars:
+        raise HTTPException(429, "Job analysis has reached its usage limit for today. Please come back tomorrow.")
+    if provider == "runpod" and gpu_seconds >= config.daily_gpu_minutes * 60:
         raise HTTPException(429, "The assistant has reached its usage limit for today. Please come back tomorrow.")
 
 
@@ -97,22 +109,24 @@ async def enforce_daily_limits(request: Request, kind: RequestKind):
 async def metered_inference(request: Request, kind: RequestKind):
     """Record one billed request. Use inside agent_session, whose lock keeps the check valid."""
     config = request.app.state.settings
-    if config.inference_provider != "runpod":
-        yield
+    provider, meter = config.provider_for(kind), Meter()
+    if provider == "ollama":
+        yield meter
         return
     store = request.app.state.usage_store
     longest = config.chat_timeout_seconds if kind == "chat" else config.job_match_timeout_seconds
-    usage_id = await _usage(store.start, visitor_address(request), kind, longest + config.runpod_idle_seconds)
+    reserved = ((0, CLAUDE_RESERVE_DOLLARS) if provider == "anthropic" else (longest + config.runpod_idle_seconds, 0))
+    usage_id = await _usage(store.start, visitor_address(request), kind, *reserved)
     started = monotonic()
     try:
-        yield
+        yield meter
     finally:
-        # Failed requests count too: they can use just as much GPU time.
-        seconds = monotonic() - started + config.runpod_idle_seconds
+        # Failed requests count too: they can cost just as much.
+        seconds = monotonic() - started + config.runpod_idle_seconds if provider == "runpod" else 0
         try:
-            await asyncio.shield(asyncio.to_thread(store.finish, usage_id, seconds))
+            await asyncio.shield(asyncio.to_thread(store.finish, usage_id, seconds, meter.dollars))
         except sqlite3.Error:
-            logger.exception("Could not record GPU time; the maximum stays charged")
+            logger.exception("Could not record usage; the reserved amount stays charged")
 
 
 @asynccontextmanager
@@ -125,9 +139,11 @@ async def agent_session(request: Request, kind: RequestKind):
     except ValueError as exc:
         raise HTTPException(503, str(exc)) from exc
 
-    if state.agent_lock.locked():
+    # Claude does not use the GPU, so an analysis there never blocks chat.
+    lock = state.claude_lock if config.provider_for(kind) == "anthropic" else state.agent_lock
+    if lock.locked():
         raise HTTPException(503, "The agent is busy. Please try again shortly.", headers={"Retry-After": "3"})
-    async with state.agent_lock:
+    async with lock:
         await enforce_daily_limits(request, kind)
         try:
             yield knowledge

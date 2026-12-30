@@ -10,7 +10,7 @@ const STORAGE_KEY = "startup-notice-seen";
 const details = [
   { icon: Clock, title: "First question: about a minute", text: "Sometimes a few minutes, while the server starts and loads the AI model." },
   { icon: Zap, title: "Next questions: faster", text: "The server stays awake while you chat, then sleeps again after a quiet period." },
-  { icon: FileSearch, title: "Job analysis: several minutes", text: "It checks each requirement against the CV, so it takes longer than a chat reply." },
+  { icon: FileSearch, title: "Job analysis: no wake-up needed", text: "It uses a separate AI service, but checking each requirement still takes a little while." },
 ];
 
 const subscribe = () => () => {};
@@ -41,9 +41,9 @@ export function StartupNotice() {
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-50 bg-black/40 motion-safe:data-open:animate-in motion-safe:data-open:fade-in-0" />
         <Dialog.Content className="fixed top-1/2 left-1/2 z-50 max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-2xl border bg-background p-6 text-foreground shadow-xl outline-none motion-safe:data-open:animate-in motion-safe:data-open:fade-in-0 motion-safe:data-open:zoom-in-95 sm:p-8">
-          <Dialog.Title className="text-xl font-medium tracking-tight">The first answer takes a little longer</Dialog.Title>
+          <Dialog.Title className="text-xl font-medium tracking-tight">The first chat answer takes a little longer</Dialog.Title>
           <Dialog.Description className="mt-2 text-sm leading-6 text-muted-foreground">
-            The AI runs on a server that sleeps when nobody is using it. Your first question wakes it up.
+            The chat AI runs on a server that sleeps when nobody is using it. Your first question wakes it up.
           </Dialog.Description>
           <ul className="mt-6 space-y-4">
             {details.map(({ icon: Icon, title, text }) => (

@@ -6,7 +6,7 @@ import { ArrowLeft, FileSearch, LoaderCircle, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { HttpError } from "@/services/http-client";
-import { jobMatchService, type JobMatchReport, type MatchStatus } from "@/services/job-match-service";
+import { MAX_REQUIREMENTS, jobMatchService, type JobMatchReport, type MatchStatus } from "@/services/job-match-service";
 
 const statusStyles: Record<MatchStatus, string> = {
   supported: "bg-emerald-50 text-emerald-800 border-emerald-200",
@@ -22,13 +22,13 @@ function errorMessage(error: unknown, uploading: boolean): string {
     if (error.status === 415) return "Choose a PDF or DOCX file.";
     if (error.status === 422) return uploading
       ? "Could not extract this document. Use a text-based PDF (up to 10 pages), DOCX, or paste a shorter description."
-      : "The description could not be analyzed. Use 30–8,000 characters and at most 12 distinct requirements.";
+      : `The description could not be analyzed. Use 30–8,000 characters and at most ${MAX_REQUIREMENTS} distinct requirements.`;
     if (error.status === 429) return error.detail ?? "Too many requests. Please wait a minute before trying again.";
     if (error.status === 503) return uploading
       ? "The document couldn't be processed and saved. Please try again shortly."
       : "The assistant is busy or not configured yet. Please try again shortly.";
-    if (error.status === 504) return "Analysis took too long. Try fewer requirements or check the local model.";
-    return "The model couldn't return a verified report. Please try again or check Ollama.";
+    if (error.status === 504) return "Analysis took too long. Please try again, or shorten the description.";
+    return "The analysis couldn't produce a verified report. Please try again.";
   }
   if (error instanceof DOMException && error.name === "TimeoutError") return "The request timed out. Please check the backend and try again.";
   if (error instanceof TypeError) return "Couldn't reach the backend. Check that it is running.";
@@ -109,7 +109,7 @@ export function JobMatch() {
               <Button disabled={Boolean(phase) || text.trim().length < 30} onClick={() => void run()} className="h-10 gap-2 px-4"><FileSearch className="size-4" />Analyze fit</Button>
               {phase && <Button variant="outline" onClick={cancel}>Cancel</Button>}
             </div>
-            <p role="status" className="mt-4 text-xs leading-5 text-muted-foreground">{phase === "uploading" ? "Extracting and saving your document..." : phase === "analyzing" ? "Extracting requirements and comparing CV evidence. This can take several minutes, especially if the model has to wake up first." : "Up to 12 distinct requirements per analysis. Missing details stay unknown."}</p>
+            <p role="status" className="mt-4 text-xs leading-5 text-muted-foreground">{phase === "uploading" ? "Extracting and saving your document..." : phase === "analyzing" ? "Extracting requirements and comparing CV evidence. This can take a few minutes." : `Up to ${MAX_REQUIREMENTS} distinct requirements per analysis. Missing details stay unknown.`}</p>
           </section>
 
           <section ref={reportRef} tabIndex={-1} aria-labelledby="report-title" className="min-w-0 rounded-2xl border bg-background p-5 outline-none sm:p-6 focus-visible:ring-2 focus-visible:ring-ring">

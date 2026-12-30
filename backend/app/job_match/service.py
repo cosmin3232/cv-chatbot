@@ -9,7 +9,7 @@ import logging
 import re
 from collections import Counter
 from dataclasses import dataclass
-from typing import TypeVar
+from typing import Protocol, TypeVar
 
 import httpx
 from pydantic import BaseModel
@@ -61,11 +61,16 @@ def knowledge_sources(knowledge: str) -> list[Source]:
     return sources
 
 
+class ModelCall(Protocol):
+    """One model call returning validated JSON. Raises ValueError for unusable output."""
+    async def __call__(self, schema: type[Model], system: str, data: dict, correction: str | None = None) -> Model: ...
+
+
 async def structured_call(
     client: httpx.AsyncClient, settings: Settings, schema: type[Model],
     system: str, data: dict, correction: str | None = None,
 ) -> Model:
-    """Make one model call. Raises ValueError for incomplete or malformed output."""
+    """The ModelCall for Ollama and Runpod."""
     schema_json = schema.model_json_schema()
     messages = [
         {"role": "system", "content": system + "\nReturn JSON matching this schema:\n" + json.dumps(schema_json)},
@@ -119,6 +124,7 @@ production Kubernetes experience. Absence of a skill in the CV is NOT evidence o
 unknown: no evidence establishes the requirement; do not infer a negative conclusion.
 For supported, partial and gap provide exact candidate quotes and the supplied sourceId.
 Copy quotes from the text in candidateSources, never from the requirement itself.
+Keep every explanation under 400 characters.
 For unknown provide an empty candidateEvidence list. Partial and unknown need a concise
 followUpQuestion. Explain the evidence connection briefly, including limitations.
 Do not equate personal experiments with production experience or infer management from teamwork.
@@ -175,12 +181,11 @@ def build_result(
 
 
 async def extract_requirements(
-    client: httpx.AsyncClient, settings: Settings, job_description: str,
+    call: ModelCall, job_description: str,
 ) -> tuple[ExtractedJob, list[ExtractedRequirement]]:
     for correction in (None, EXTRACTION_CORRECTION):
         try:
-            job = await structured_call(client, settings, ExtractedJob, EXTRACTION_RULES,
-                                        {"jobDescription": job_description}, correction)
+            job = await call(ExtractedJob, EXTRACTION_RULES, {"jobDescription": job_description}, correction)
         except ValueError:
             logger.warning("Job analysis: unusable requirement extraction")
             continue
@@ -194,7 +199,7 @@ async def extract_requirements(
 
 
 async def compare_requirements(
-    client: httpx.AsyncClient, settings: Settings, requirements: dict[str, ExtractedRequirement], sources: list[Source],
+    call: ModelCall, requirements: dict[str, ExtractedRequirement], sources: list[Source],
 ) -> dict[str, RequirementAssessment]:
     results: dict[str, RequirementAssessment] = {}
     for correction in (None, COMPARISON_CORRECTION):
@@ -202,7 +207,7 @@ async def compare_requirements(
         if not pending:
             break
         try:
-            comparison = await structured_call(client, settings, Comparison, COMPARISON_RULES, {
+            comparison = await call(Comparison, COMPARISON_RULES, {
                 "requirements": [{"requirementId": key, "requirement": item.requirement} for key, item in pending.items()],
                 "candidateSources": [{"sourceId": source.id, "label": source.label, "text": source.text} for source in sources],
             }, correction)
@@ -224,11 +229,11 @@ async def compare_requirements(
 
 
 async def analyze_job_match(
-    client: httpx.AsyncClient, settings: Settings, job_description: str, knowledge: str,
+    call: ModelCall, job_description: str, knowledge: str,
 ) -> JobMatchResponse:
-    job, extracted = await extract_requirements(client, settings, job_description)
+    job, extracted = await extract_requirements(call, job_description)
     requirements = {f"req-{index}": item for index, item in enumerate(extracted, start=1)}
-    results = list((await compare_requirements(client, settings, requirements, knowledge_sources(knowledge))).values())
+    results = list((await compare_requirements(call, requirements, knowledge_sources(knowledge))).values())
     title = job.jobTitle if job.jobTitle and normalize(job.jobTitle) in normalize(job_description) else None
     limitations = [
         "This is an evidence comparison, not a hiring recommendation or match probability.",

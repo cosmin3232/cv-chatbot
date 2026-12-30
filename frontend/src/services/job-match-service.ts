@@ -21,6 +21,9 @@ export type JobMatchReport = {
   limitations: string[];
 };
 
+/** Must match MAX_REQUIREMENTS in backend/app/job_match/models.py. */
+export const MAX_REQUIREMENTS = 25;
+
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null;
 const isText = (value: unknown): value is string => typeof value === "string" && value.trim().length > 0;
 const isStrings = (value: unknown): value is string[] => Array.isArray(value) && value.every(isText);
@@ -28,7 +31,7 @@ const isStrings = (value: unknown): value is string[] => Array.isArray(value) &&
 export function parseJobMatchReport(value: unknown): JobMatchReport {
   if (!isObject(value) || !(value.jobTitle === null || isText(value.jobTitle)) || !isText(value.summary) ||
       !isStrings(value.strengths) || !isStrings(value.gaps) || !isStrings(value.questions) || !isStrings(value.limitations) ||
-      !Array.isArray(value.requirements) || !value.requirements.length || value.requirements.length > 12) {
+      !Array.isArray(value.requirements) || !value.requirements.length || value.requirements.length > MAX_REQUIREMENTS) {
     throw new Error("The server returned an invalid report.");
   }
   for (const item of value.requirements) {

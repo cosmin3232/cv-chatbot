@@ -21,6 +21,12 @@ class Settings(BaseSettings):
     daily_gpu_minutes: float = Field(default=60, ge=0, le=1440)
     daily_chats_per_visitor: int = Field(default=30, ge=1)
     daily_job_matches_per_visitor: int = Field(default=5, ge=1)
+    # "anthropic" sends job analysis to Claude; "default" uses inference_provider, as chat does.
+    job_match_provider: Literal["default", "anthropic"] = "default"
+    anthropic_api_key: SecretStr | None = None
+    claude_model: Literal["claude-haiku-5-5", "claude-sonnet-5-6", "claude-opus-5-6"] = "claude-haiku-5-5"
+    # Shared by all visitors per UTC day; 0 pauses job analysis with Claude.
+    daily_claude_dollars: float = Field(default=1, ge=0, le=100)
     # Uploads are saved to disk, so these apply with every provider.
     daily_uploads_per_visitor: int = Field(default=10, ge=1)
     daily_uploads_total: int = Field(default=50, ge=0)
@@ -45,6 +51,19 @@ class Settings(BaseSettings):
         ):
             raise ValueError("Runpod requires RUNPOD_ENDPOINT_ID and RUNPOD_API_KEY in backend configuration.")
         return self
+
+    @model_validator(mode="after")
+    def require_anthropic_credentials(self):
+        if self.job_match_provider == "anthropic" and (
+            not self.anthropic_api_key or not self.anthropic_api_key.get_secret_value().strip()
+        ):
+            raise ValueError("Job analysis with Claude requires ANTHROPIC_API_KEY in backend configuration.")
+        return self
+
+    def provider_for(self, kind: str) -> str:
+        if kind == "job_match" and self.job_match_provider == "anthropic":
+            return "anthropic"
+        return self.inference_provider
 
     @property
     def chat_timeout_seconds(self) -> float:
