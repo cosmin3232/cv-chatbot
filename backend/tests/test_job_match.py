@@ -116,48 +116,102 @@ def test_missing_knowledge(settings):
     assert not calls
 
 
-@pytest.mark.parametrize("invalid", ["quote", "title", "duplicate"])
-def test_extraction_evidence_validation(settings, invalid):
+def test_only_verifiable_requirements_are_extracted(settings):
     job = extraction()
-    if invalid == "quote":
-        job["requirements"][0]["jobExcerpt"] = "Ten years of professional Rust experience"
-    elif invalid == "title":
-        job["jobTitle"] = "Chief Technology Officer"
-    else:
-        job["requirements"][1] = deepcopy(job["requirements"][0])
+    job["jobTitle"] = "Chief Technology Officer"
+    job["requirements"][1] = deepcopy(job["requirements"][0])
+    job["requirements"][2]["jobExcerpt"] = "Ten years of professional Rust experience"
+    report = comparison()
+    report["assessments"] = [report["assessments"][0], {**report["assessments"][3], "requirementId": "req-2"}]
+    client, calls = scripted_client(settings, [job, report])
+    with client:
+        response = analyze(client)
+    result = response.json()
+    assert response.status_code == 200 and "Rust" not in response.text
+    assert result["jobTitle"] is None
+    assert [item["requirement"] for item in result["requirements"]] == ["Python API development", "German fluency"]
+    assert "2 extracted item(s) were left out" in result["limitations"][-1]
+    assert len(calls) == 2
+
+
+def test_extraction_without_any_real_excerpt_fails(settings):
+    job = extraction()
+    for item in job["requirements"]:
+        item["jobExcerpt"] = "Ten years of professional Rust experience"
     client, calls = scripted_client(settings, [job, job])
     with client:
         assert analyze(client).status_code == 502
     assert len(calls) == 2
 
 
-@pytest.mark.parametrize("invalid", ["missing", "duplicate", "extra", "quote", "wrong-source", "invented-source", "no-evidence", "unknown-with-evidence", "missing-question"])
-def test_comparison_validation_rejects_unverifiable_reports(settings, invalid):
+@pytest.mark.parametrize("invalid", ["missing", "duplicate", "extra", "quote", "job-quote", "no-evidence"])
+def test_one_bad_assessment_is_retried_alone_and_then_marked_unknown(settings, invalid):
     report = comparison()
     rows = report["assessments"]
     if invalid == "missing":
-        rows.pop()
+        rows.pop(1)
     elif invalid == "duplicate":
         rows[1]["requirementId"] = "req-1"
     elif invalid == "extra":
         rows[1]["requirementId"] = "req-99"
     elif invalid == "quote":
-        rows[0]["candidateEvidence"][0]["quote"] = "Ten years of Python development"
-    elif invalid == "wrong-source":
-        rows[0]["candidateEvidence"][0]["sourceId"] = "source-2"
-    elif invalid == "invented-source":
-        rows[0]["candidateEvidence"][0]["sourceId"] = "source-99"
-    elif invalid == "no-evidence":
-        rows[1]["candidateEvidence"] = []
-    elif invalid == "unknown-with-evidence":
-        rows[3]["candidateEvidence"] = deepcopy(rows[0]["candidateEvidence"])
+        rows[1]["candidateEvidence"][0]["quote"] = "Ten years of Kubernetes operations"
+    elif invalid == "job-quote":  # The model often presents the job's own wording as evidence.
+        rows[1]["candidateEvidence"][0]["quote"] = "Production Kubernetes experience is required."
     else:
-        rows[3]["followUpQuestion"] = None
+        rows[1]["candidateEvidence"] = []
     client, calls = scripted_client(settings, [extraction(), report, report])
     with client:
         response = analyze(client)
-        assert response.status_code == 502
-        assert "Ten years" not in response.text
+    result = response.json()
+    assert response.status_code == 200 and "Ten years" not in response.text
+    assert [item["status"] for item in result["requirements"]] == ["supported", "unknown", "partial", "unknown"]
+    failed = result["requirements"][1]
+    assert failed["candidateEvidence"] == [] and "could not find evidence" in failed["explanation"]
+    assert "Production Kubernetes" in failed["followUpQuestion"]
+    # Only the failed requirement is sent again, with the reason.
+    retry = calls[2]["messages"]
+    assert [item["requirementId"] for item in json.loads(retry[1]["content"])["requirements"]] == ["req-2"]
+    assert "could not be verified" in retry[2]["content"]
+
+
+def test_corrected_assessment_completes_the_report(settings):
+    report = comparison()
+    report["assessments"][1]["candidateEvidence"][0]["quote"] = "Production Kubernetes experience is required."
+    corrected = {"assessments": [comparison()["assessments"][1]]}
+    client, calls = scripted_client(settings, [extraction(), report, corrected])
+    with client:
+        result = analyze(client).json()
+    assert [item["status"] for item in result["requirements"]] == ["supported", "gap", "partial", "unknown"]
+    assert len(calls) == 3
+
+
+def test_small_slips_are_repaired_without_another_call(settings):
+    report = comparison()
+    rows = report["assessments"]
+    rows[0]["candidateEvidence"][0]["sourceId"] = "source-99"  # A real quote from another section.
+    rows[1]["candidateEvidence"].append({"sourceId": "source-2", "quote": "Ten years of Kubernetes operations"})
+    rows[3]["candidateEvidence"] = deepcopy(rows[0]["candidateEvidence"])  # Unknown cannot claim evidence.
+    rows[3]["followUpQuestion"] = None
+    client, calls = scripted_client(settings, [extraction(), report])
+    with client:
+        response = analyze(client)
+    items = response.json()["requirements"]
+    assert "Ten years" not in response.text
+    assert items[0]["candidateEvidence"][0]["source"] == "CV, page 1"
+    assert len(items[1]["candidateEvidence"]) == 1
+    assert items[3]["candidateEvidence"] == [] and "German fluency" in items[3]["followUpQuestion"]
+    assert len(calls) == 2
+
+
+def test_report_without_any_verified_assessment_fails(settings):
+    report = comparison()
+    for row in report["assessments"]:
+        row.update(status="supported", candidateEvidence=[{"sourceId": "source-1", "quote": "Ten years of Python development"}])
+    client, calls = scripted_client(settings, [extraction(), report, report])
+    with client:
+        response = analyze(client)
+    assert response.status_code == 502 and "Ten years" not in response.text
     assert len(calls) == 3
 
 
