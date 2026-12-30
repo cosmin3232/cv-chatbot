@@ -26,7 +26,8 @@ async def ask_agent(client: httpx.AsyncClient, settings: Settings, request: Chat
     ]
     data = await generate(
         client, settings, messages=messages,
-        options={"temperature": 0.2, "num_ctx": 8192, "num_predict": 400},
+        # Same context size as job analysis: a different one makes Ollama reload the model.
+        options={"temperature": 0.2, "num_ctx": settings.job_match_context_tokens, "num_predict": 400},
         timeout=settings.chat_timeout_seconds,
     )
     content = data.get("message", {}).get("content") if isinstance(data, dict) else None

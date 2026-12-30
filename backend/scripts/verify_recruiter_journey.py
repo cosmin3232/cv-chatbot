@@ -122,7 +122,9 @@ def main():
     document.save(job)
     env = {**os.environ, "INFERENCE_PROVIDER": args.provider, "KNOWLEDGE_PATH": str(knowledge),
            "JOB_STORAGE_PATH": str(db), "FRONTEND_ORIGIN": UI, "OLLAMA_TIMEOUT_SECONDS": "300",
-           "JOB_MATCH_TIMEOUT_SECONDS": "600", "JOB_MATCH_CONTEXT_TOKENS": "8192"}
+           "JOB_MATCH_TIMEOUT_SECONDS": "600"}
+    if args.provider == "ollama":
+        env["JOB_MATCH_CONTEXT_TOKENS"] = "8192"  # Lighter for local CPU; Runpod must match its worker.
     def api_server():
         return service([sys.executable, "-m", "uvicorn", "app.main:app", "--host", "127.0.0.1",
                         "--port", "8000"], BACKEND, env, API + "/health", run / "api.log")

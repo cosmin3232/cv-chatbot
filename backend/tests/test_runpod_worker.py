@@ -1,7 +1,12 @@
 import importlib
 import json
+import signal
+import subprocess
+import sys
+from contextlib import nullcontext
 from copy import deepcopy
 from pathlib import Path
+from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -70,3 +75,56 @@ def test_worker_preserves_truncation_reason_for_analysis_validation(worker, job)
     body = {"message": {"content": "partial JSON"}, "done_reason": "length"}
     with httpx.Client(transport=httpx.MockTransport(lambda request: httpx.Response(200, json=body))) as client:
         assert worker.handle_job(deepcopy(job), client=client, model="llama3.1:8b")["done_reason"] == "length"
+
+
+def ollama_with(models, seen=None):
+    def respond(request):
+        if seen is not None:
+            seen.append(request)
+        return httpx.Response(200, json={"models": models} if request.url.path == "/api/ps" else {"done": True})
+    return httpx.MockTransport(respond)
+
+
+def test_worker_loads_model_on_gpu_with_the_context_jobs_use(worker, job, capsys):
+    seen = []
+    with httpx.Client(transport=ollama_with([{"size": 100, "size_vram": 100}], seen)) as client:
+        worker.load_model(client, "llama3.1:8b")
+    assert [request.url.path for request in seen] == ["/api/generate", "/api/ps"]
+    load = json.loads(seen[0].content)
+    assert "prompt" not in load
+    assert load["options"]["num_ctx"] == job["input"]["options"]["num_ctx"] == worker.GenerationOptions().num_ctx
+    assert "100% in GPU memory" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("models, message", [
+    ([{"size": 100, "size_vram": 0}], "not running on the GPU"),
+    ([{"size": 100}], "not running on the GPU"),
+    ([{"size": 100, "size_vram": 60}], "not running on the GPU"),
+    ([], "did not keep the model loaded"),
+])
+def test_worker_refuses_cpu_fallback(worker, models, message):
+    with httpx.Client(transport=ollama_with(models)) as client:
+        with pytest.raises(RuntimeError, match=message):
+            worker.load_model(client, "llama3.1:8b")
+
+
+@pytest.mark.parametrize("require_gpu, starts", [(None, False), ("1", False), ("0", True)])
+def test_worker_only_takes_jobs_after_the_gpu_check(worker, monkeypatch, require_gpu, starts):
+    started = []
+    serverless = SimpleNamespace(start=started.append)
+    monkeypatch.setitem(sys.modules, "runpod", SimpleNamespace(serverless=serverless))
+    monkeypatch.setitem(sys.modules, "runtime", SimpleNamespace(ollama_server=nullcontext))
+    monkeypatch.setattr(signal, "signal", lambda *args: None)
+    monkeypatch.setattr(subprocess, "run", lambda *args, **kwargs: None)
+    client = httpx.Client(transport=ollama_with([{"size": 100, "size_vram": 0}]))
+    monkeypatch.setattr(worker.httpx, "Client", lambda **kwargs: client)
+    monkeypatch.setenv("OLLAMA_MODEL", "llama3.1:8b")
+    monkeypatch.delenv("REQUIRE_GPU", raising=False)
+    if require_gpu is not None:
+        monkeypatch.setenv("REQUIRE_GPU", require_gpu)
+    if starts:
+        worker.main()
+    else:
+        with pytest.raises(RuntimeError, match="not running on the GPU"):
+            worker.main()
+    assert bool(started) is starts

@@ -10,6 +10,7 @@ import { Message, MessageAction, MessageActions, MessageContent } from "@/compon
 import { PromptInput, PromptInputAction, PromptInputActions, PromptInputTextarea } from "@/components/ui/prompt-input";
 import { PromptSuggestion } from "@/components/ui/prompt-suggestion";
 import { ScrollButton } from "@/components/ui/scroll-button";
+import { WaitingMessage } from "@/components/waiting-message";
 import { cn } from "@/lib/utils";
 import { agentService } from "@/services/agent-service";
 import { HttpError } from "@/services/http-client";
@@ -212,7 +213,7 @@ function ChatWorkspace({ initialConversation }: { initialConversation: Conversat
                   </div>
                 </Message>
               ))}
-              {active.isLoading && <div role="status" className="flex items-center gap-3 text-sm text-muted-foreground"><Sparkles className="size-4 motion-safe:animate-pulse" aria-hidden="true" />Waiting for the agent...</div>}
+              {active.isLoading && <div role="status" className="flex items-center gap-3 text-sm text-muted-foreground"><Sparkles className="size-4 shrink-0 motion-safe:animate-pulse" aria-hidden="true" /><WaitingMessage /></div>}
             </ChatContainerContent>
             <ScrollButton aria-label="Scroll to latest message" className="absolute bottom-4 left-1/2 -translate-x-1/2" />
           </ChatContainerRoot>

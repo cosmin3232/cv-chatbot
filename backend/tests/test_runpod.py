@@ -39,6 +39,7 @@ def test_runpod_chat_polls_preserves_grounding_and_saves_reply(settings):
             data = body["input"]
             assert data["model"] == settings.ollama_model
             assert data["stream"] is False and data["think"] is False
+            assert data["options"]["num_ctx"] == settings.job_match_context_tokens
             assert "num_gpu" not in data["options"]  # Local CPU setting cannot disable remote GPUs.
             assert "Never invent" in data["messages"][0]["content"]
             assert "Developed Python" in data["messages"][1]["content"]

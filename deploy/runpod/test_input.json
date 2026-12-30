@@ -4,6 +4,6 @@
     "messages": [{"role": "user", "content": "Reply with exactly: worker ready"}],
     "stream": false,
     "think": false,
-    "options": {"temperature": 0, "num_ctx": 8192, "num_predict": 32}
+    "options": {"temperature": 0, "num_ctx": 16384, "num_predict": 32}
   }
 }

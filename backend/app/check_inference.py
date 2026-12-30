@@ -15,7 +15,7 @@ async def check() -> None:
     async with httpx.AsyncClient() as client:
         result = await generate(
             client, settings, messages=[{"role": "user", "content": "Reply with exactly: worker ready"}],
-            options={"temperature": 0, "num_ctx": 8192, "num_predict": 32},
+            options={"temperature": 0, "num_ctx": settings.job_match_context_tokens, "num_predict": 32},
             timeout=settings.chat_timeout_seconds,
         )
     content = result.get("message", {}).get("content", "")

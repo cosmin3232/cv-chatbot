@@ -40,7 +40,9 @@ environment alone does not bake a different model.
 The official Ollama image is pinned to `0.40.16` and the worker SDK to `1.10.1`.
 The model is pulled during the build into `/opt/ollama-models`; cold starts reuse
 those baked files. Runtime startup checks that the selected model exists and never
-downloads it. Keep this path unmounted so a volume cannot hide the baked model.
+downloads it. The worker then loads the model and checks that at least 90% of it is
+in GPU memory; otherwise it logs the share and exits instead of serving from the CPU.
+Keep this path unmounted so a volume cannot hide the baked model.
 Use a new image version for each release, record its digest and the baked model's
 ID, and deploy that exact artifact. Ollama registry model tags are mutable.
 
@@ -59,8 +61,14 @@ Check that the SDK's local result contains `message.content` with `worker ready`
 Without Runpod's injected job environment, the SDK reads `/app/test_input.json`
 in local test mode using the image's normal entrypoint.
 Inspect Ollama's logs to confirm GPU use. This is a real model request, unlike the
-mocked contract tests. A local CPU-only test can omit `--gpus all`; expect slower
-responses, and do not treat it as GPU validation.
+mocked contract tests. For a local CPU-only test, turn off the GPU check; expect slower
+responses, and do not treat it as GPU validation:
+
+```powershell
+docker run --rm -e REQUIRE_GPU=0 $image
+```
+
+Never set `REQUIRE_GPU=0` on the Runpod endpoint.
 
 Ollama listens only on loopback inside the container. Do not publish port 11434.
 The entrypoint uses `tini`, starts Ollama with a bounded readiness check, and reaps
@@ -119,7 +127,11 @@ RUNPOD_API_KEY=your-api-key
 RUNPOD_TIMEOUT_SECONDS=300
 OLLAMA_MODEL=llama3.1:8b
 JOB_MATCH_TIMEOUT_SECONDS=600
+JOB_MATCH_CONTEXT_TOKENS=16384
 ```
+
+`JOB_MATCH_CONTEXT_TOKENS` applies to chat and analysis, and must equal `CONTEXT_TOKENS`
+in [worker.py](worker.py). A different value makes Ollama reload the model on the first job.
 
 These are backend-only credentials. Never put them in `NEXT_PUBLIC_*`, frontend
 configuration, an image layer, or Git. The Runpod MCP OAuth login used by Codex

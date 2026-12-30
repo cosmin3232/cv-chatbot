@@ -109,7 +109,7 @@ Owner commands, run locally from `backend`:
 
 `list` also accepts `--limit` and `--offset`. Records remain until the owner deletes them. Database files and sidecars remain excluded from Git. Keep the database directory private on the host. The archive stores chat conversations only; the job-fit report flow remains separate.
 
-Requests allow at most 2,000 prompt characters, 12 history messages, and 4,000 total history characters. The frontend retains only a contiguous recent history within those limits. The model uses an 8,192-token context and a 400-token output limit. Character limits are conservative estimates, not exact token counts; test with the actual documents and languages before deployment.
+Requests allow at most 2,000 prompt characters, 12 history messages, and 4,000 total history characters. The frontend retains only a contiguous recent history within those limits. Chat uses the same context window as job analysis (`JOB_MATCH_CONTEXT_TOKENS`, default 16,384 tokens) and a 400-token output limit. Character limits are conservative estimates, not exact token counts; test with the actual documents and languages before deployment.
 
 One agent request runs at a time per API process. Chat and job analysis share the generation lock and the default per-IP limit of 20 requests per minute (429). Busy requests return 503. Model timeouts return 504, Ollama connectivity errors 503, and invalid upstream responses 502. Deleting a conversation cancels the browser request; an already running server generation may finish until the server timeout.
 
@@ -137,10 +137,10 @@ Job-analysis settings (also listed in `.env.example`):
 | Setting | Default | Purpose |
 | --- | --- | --- |
 | `JOB_MATCH_TIMEOUT_SECONDS` | 240 | Total deadline across both stages and corrections |
-| `JOB_MATCH_CONTEXT_TOKENS` | 16384 | Context window for structured comparisons |
+| `JOB_MATCH_CONTEXT_TOKENS` | 16384 | Context window for job analysis and chat; one size avoids model reloads |
 | `JOB_MATCH_OUTPUT_TOKENS` | 4096 | Output limit per model call |
 
-These budgets are independent of chat. Larger context windows need additional memory; measure latency with the installed model and actual documents. The deadline bounds the API request even when correction is needed. Character limits do not guarantee token fit for every language; reduce input or adjust the context after measurement. An already submitted Ollama generation may continue briefly after request cancellation.
+The timeout and output budgets are independent of chat; the context window is shared. Larger context windows need additional memory; measure latency with the installed model and actual documents. The deadline bounds the API request even when correction is needed. Character limits do not guarantee token fit for every language; reduce input or adjust the context after measurement. An already submitted Ollama generation may continue briefly after request cancellation.
 
 If the installed Ollama GPU runner fails with a CUDA/toolchain error, set `OLLAMA_NUM_GPU=0` in `backend/.env` to request CPU-only inference for both chat and job analysis. Leaving it unset retains Ollama's automatic GPU selection. CPU inference can be slower; use a locally available model and measure latency. No driver changes or automatic model downloads are performed by the app.
 
@@ -184,5 +184,14 @@ Live verification on this checkout succeeded for one FastAPI requirement using `
 Tests use synthetic documents and mocked Ollama responses; they do not assert model quality. Before public release, evaluate real recruiter questions against reviewed CV facts, missing information, and instruction-changing prompts.
 
 ## Hosting
+
+Production addresses:
+
+| Part | Address | Setting |
+| --- | --- | --- |
+| Frontend (Vercel, root directory `frontend`) | `https://hcosm.dev` | `NEXT_PUBLIC_API_URL=https://api.hcosm.dev` in Vercel |
+| Backend (host to be chosen) | `https://api.hcosm.dev` | `FRONTEND_ORIGIN=https://hcosm.dev` in the server's `.env` |
+
+The backend allows one exact origin, so redirect `www.hcosm.dev` to `hcosm.dev` in Vercel. Browsers only open `.dev` domains over HTTPS, so the API needs a certificate too. `data/knowledge.md` and `.env` are not in Git; copy them to the server privately.
 
 This is a local development setup. Keep Ollama private and expose only the application through HTTPS when deploying. Rate limits and concurrency are process-local, so use one API worker for this configuration. Public deployment still needs a hosting decision, request-size limits at the proxy, correct trusted-proxy/IP settings, and an availability plan for the machine running Ollama. Source references are model-generated text, not independently verified citations. Streaming responses can be added after the basic model quality and latency are measured.

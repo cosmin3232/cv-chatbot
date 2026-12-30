@@ -24,6 +24,7 @@ class Settings(BaseSettings):
     job_storage_path: Path = Path("storage/job_descriptions.sqlite3")
     requests_per_minute: int = Field(default=20, ge=1, le=1000)
     job_match_timeout_seconds: float = Field(default=240, gt=0, le=600)
+    # Used by chat too, so switching features does not make Ollama reload the model.
     job_match_context_tokens: int = Field(default=16384, ge=8192, le=32768)
     job_match_output_tokens: int = Field(default=4096, ge=1024, le=8192)
 
