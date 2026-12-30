@@ -71,6 +71,13 @@ test("HTTP transport rejects non-success statuses", async (t) => {
   await assert.rejects(postJson("/api/agent", request), (error) => error instanceof HttpError && error.status === 503);
 });
 
+test("HTTP transport keeps the backend's text explanation only", async (t) => {
+  for (const [body, detail] of [[{ detail: "Come back tomorrow." }, "Come back tomorrow."], [{ detail: [{ msg: "internal" }] }, null], ["text", null]]) {
+    t.mock.method(globalThis, "fetch", async () => Response.json(body, { status: 429 }));
+    await assert.rejects(postJson("/api/agent", request), (error) => error.status === 429 && error.detail === detail);
+  }
+});
+
 test("HTTP transport propagates network failures", async (t) => {
   t.mock.method(globalThis, "fetch", async () => { throw new TypeError("Network failure"); });
   await assert.rejects(postJson("/api/agent", request), /Network failure/);

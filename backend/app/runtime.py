@@ -3,13 +3,35 @@
 import asyncio
 from collections import deque
 from contextlib import asynccontextmanager
+from ipaddress import IPv6Address, IPv6Network, ip_address
+import logging
+import sqlite3
 from time import monotonic
+from typing import Literal
 
 import httpx
 from fastapi import HTTPException, Request
 
 from .knowledge import load_knowledge
 from .inference import InferenceError
+
+logger = logging.getLogger(__name__)
+RequestKind = Literal["chat", "job_match"]
+
+
+def visitor_address(request: Request) -> str:
+    """The peer address; behind a proxy, Uvicorn sets it from trusted forwarding headers."""
+    host = request.client.host if request.client else "unknown"
+    try:
+        address = ip_address(host)
+    except ValueError:
+        return host
+    if isinstance(address, IPv6Address):
+        if address.ipv4_mapped:
+            return str(address.ipv4_mapped)
+        # One connection usually owns a whole /64, so changing address inside it is free.
+        return str(IPv6Network((int(address), 64), strict=False))
+    return str(address)
 
 
 def enforce_rate_limit(request: Request):
@@ -20,7 +42,7 @@ def enforce_rate_limit(request: Request):
     expired = [key for key, entries in visitors.items() if not entries or entries[-1] <= now - 60]
     for key in expired:
         del visitors[key]
-    address = request.client.host if request.client else "unknown"
+    address = visitor_address(request)
     if address not in visitors and len(visitors) >= 10000:
         raise HTTPException(429, "Too many visitors. Please try again later.")
     entries = visitors.setdefault(address, deque())
@@ -31,8 +53,55 @@ def enforce_rate_limit(request: Request):
     entries.append(now)
 
 
+async def enforce_daily_limits(request: Request, kind: RequestKind):
+    config = request.app.state.settings
+    if config.inference_provider != "runpod":
+        return
+    try:
+        requests, gpu_seconds = await asyncio.to_thread(
+            request.app.state.usage_store.used_today, visitor_address(request), kind)
+    except sqlite3.Error as exc:
+        logger.exception("Could not read today's usage")
+        raise HTTPException(503, "Usage limits could not be checked. Please try again later.") from exc
+    allowed, label = {
+        "chat": (config.daily_chats_per_visitor, "questions"),
+        "job_match": (config.daily_job_matches_per_visitor, "job analyses"),
+    }[kind]
+    if requests >= allowed:
+        raise HTTPException(429, f"You have reached today's limit of {allowed} {label}. Please come back tomorrow.")
+    if gpu_seconds >= config.daily_gpu_minutes * 60:
+        raise HTTPException(429, "The assistant has reached its usage limit for today. Please come back tomorrow.")
+
+
 @asynccontextmanager
-async def agent_session(request: Request):
+async def metered_inference(request: Request, kind: RequestKind):
+    """Record one billed request. Use inside agent_session, whose lock keeps the check valid."""
+    config = request.app.state.settings
+    if config.inference_provider != "runpod":
+        yield
+        return
+    store = request.app.state.usage_store
+    longest = config.chat_timeout_seconds if kind == "chat" else config.job_match_timeout_seconds
+    try:
+        usage_id = await asyncio.to_thread(
+            store.start, visitor_address(request), kind, longest + config.runpod_idle_seconds)
+    except sqlite3.Error as exc:
+        logger.exception("Could not record a billed request")
+        raise HTTPException(503, "Usage limits could not be checked. Please try again later.") from exc
+    started = monotonic()
+    try:
+        yield
+    finally:
+        # Failed requests count too: they can use just as much GPU time.
+        seconds = monotonic() - started + config.runpod_idle_seconds
+        try:
+            await asyncio.shield(asyncio.to_thread(store.finish, usage_id, seconds))
+        except sqlite3.Error:
+            logger.exception("Could not record GPU time; the maximum stays charged")
+
+
+@asynccontextmanager
+async def agent_session(request: Request, kind: RequestKind):
     state = request.app.state
     config = state.settings
     enforce_rate_limit(request)
@@ -44,6 +113,7 @@ async def agent_session(request: Request):
     if state.agent_lock.locked():
         raise HTTPException(503, "The agent is busy. Please try again shortly.", headers={"Retry-After": "3"})
     async with state.agent_lock:
+        await enforce_daily_limits(request, kind)
         try:
             yield knowledge
         except InferenceError as exc:

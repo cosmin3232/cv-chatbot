@@ -113,6 +113,21 @@ Requests allow at most 2,000 prompt characters, 12 history messages, and 4,000 t
 
 One agent request runs at a time per API process. Chat and job analysis share the generation lock and the default per-IP limit of 20 requests per minute (429). Busy requests return 503. Model timeouts return 504, Ollama connectivity errors 503, and invalid upstream responses 502. Deleting a conversation cancels the browser request; an already running server generation may finish until the server timeout.
 
+## Daily Runpod limits
+
+With `INFERENCE_PROVIDER=runpod`, the backend also limits spending per UTC day. Local Ollama is not limited.
+
+| Setting | Default | Purpose |
+| --- | --- | --- |
+| `DAILY_GPU_MINUTES` | 60 | Shared by all visitors; `0` pauses the AI |
+| `DAILY_CHATS_PER_VISITOR` | 30 | Chat requests per visitor |
+| `DAILY_JOB_MATCHES_PER_VISITOR` | 5 | Job analyses per visitor |
+| `RUNPOD_IDLE_SECONDS` | 30 | Added to every request; match the endpoint's idle timeout |
+
+Usage is stored in the private SQLite database, so restarting does not reset it. GPU time is estimated from request duration, including the queue, plus idle seconds; it is not Runpod's bill and normally overcounts. A request already running may finish, so the total can pass the budget by one request. Failed requests count, while saved replies returned for a retry do not. If usage cannot be read or saved, requests are refused. Reaching a limit returns 429 with a message the frontend shows.
+
+Visitors are identified by IP address (IPv6 by `/64` network). Addresses from earlier days are deleted by the next billed request. Behind a reverse proxy, Uvicorn reads `X-Forwarded-For` only from trusted proxies: `127.0.0.1` by default, otherwise set `--forwarded-allow-ips` to the proxy's address. Do not use `*`, which lets visitors invent addresses. If this is wrong, everyone shares one visitor's limits.
+
 ## Job-match analysis (text input)
 
 Start the backend as described above. Open `/docs` to try `POST /api/job-match`, or run this from `backend`:

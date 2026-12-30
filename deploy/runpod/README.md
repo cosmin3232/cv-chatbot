@@ -113,7 +113,8 @@ its own worker environment. Do not set `OLLAMA_NUM_GPU=0` in the worker environm
 Minimum zero workers scales compute down after the idle timeout. Compute is billed
 during startup, generation, and the waiting window; storage can incur separate
 charges. Maximum one worker limits concurrency, not total spending under continuous
-requests. The first request after scale-down can take substantially longer.
+requests; the backend's [daily limits](../../backend/README.md#daily-runpod-limits) cap that.
+Set `RUNPOD_IDLE_SECONDS` there to this endpoint's idle timeout. The first request after scale-down can take substantially longer.
 
 ## Connect the backend
 

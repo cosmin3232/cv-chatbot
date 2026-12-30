@@ -11,11 +11,12 @@ from .agent import ask_agent
 from .config import Settings
 from .knowledge import load_knowledge
 from .models import ChatRequest, ChatResponse
-from .runtime import agent_session
+from .runtime import agent_session, metered_inference
 from .job_match.routes import router as job_match_router
 from .job_match.uploads import UploadBodyLimit, router as upload_router
 from .job_store import JobStore
 from .conversation_store import ConversationStore, MessageConflict
+from .usage_store import UsageStore
 
 logger = logging.getLogger(__name__)
 
@@ -30,6 +31,8 @@ def create_app(settings: Settings | None = None, transport: httpx.AsyncBaseTrans
         app.state.conversation_store = ConversationStore(config.resolved_job_storage_path)
         await asyncio.to_thread(app.state.conversation_store.initialize)
         await asyncio.to_thread(app.state.conversation_store.recover_interrupted_messages)
+        app.state.usage_store = UsageStore(config.resolved_job_storage_path)
+        await asyncio.to_thread(app.state.usage_store.initialize)
         async with httpx.AsyncClient(transport=transport) as client:
             app.state.client = client
             app.state.agent_lock = asyncio.Lock()
@@ -62,7 +65,7 @@ def create_app(settings: Settings | None = None, transport: httpx.AsyncBaseTrans
 
     @app.post("/api/chat", response_model=ChatResponse)
     async def chat(payload: ChatRequest, request: Request):
-        async with agent_session(request) as knowledge:
+        async with agent_session(request, "chat") as knowledge:
             store = app.state.conversation_store
             conversation_id, message_id = str(payload.conversationId), str(payload.messageId)
             try:
@@ -75,7 +78,8 @@ def create_app(settings: Settings | None = None, transport: httpx.AsyncBaseTrans
             if cached is not None:
                 return ChatResponse(content=cached)
             try:
-                content = await ask_agent(app.state.client, config, payload, knowledge)
+                async with metered_inference(request, "chat"):
+                    content = await ask_agent(app.state.client, config, payload, knowledge)
                 await asyncio.to_thread(store.complete_message, conversation_id, message_id, content)
             except (Exception, asyncio.CancelledError) as exc:
                 try:

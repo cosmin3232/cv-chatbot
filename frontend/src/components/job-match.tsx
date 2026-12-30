@@ -23,7 +23,7 @@ function errorMessage(error: unknown, uploading: boolean): string {
     if (error.status === 422) return uploading
       ? "Could not extract this document. Use a text-based PDF (up to 10 pages), DOCX, or paste a shorter description."
       : "The description could not be analyzed. Use 30–8,000 characters and at most 12 distinct requirements.";
-    if (error.status === 429) return "Too many requests. Please wait a minute before trying again.";
+    if (error.status === 429) return error.detail ?? "Too many requests. Please wait a minute before trying again.";
     if (error.status === 503) return uploading
       ? "The document couldn't be processed and saved. Please try again shortly."
       : "The assistant is busy or not configured yet. Please try again shortly.";

@@ -111,7 +111,7 @@ function ChatWorkspace({ initialConversation }: { initialConversation: Conversat
     } catch (error) {
       if (controller.signal.aborted) return;
       const reason = error instanceof HttpError && error.status === 429
-        ? "Too many requests. Please wait a minute and try again."
+        ? error.detail ?? "Too many requests. Please wait a minute and try again."
         : error instanceof HttpError && error.status === 503
           ? "The assistant is busy or not configured yet. Please try again shortly."
           : "The assistant couldn't respond. Check the connection and try again.";

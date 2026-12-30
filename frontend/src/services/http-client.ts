@@ -1,10 +1,22 @@
 export class HttpError extends Error {
   readonly status: number;
+  /** The backend's visitor-facing explanation, when it sent one. */
+  readonly detail: string | null;
 
-  constructor(status: number, message: string) {
+  constructor(status: number, message: string, detail: string | null = null) {
     super(message);
     this.name = "HttpError";
     this.status = status;
+    this.detail = detail;
+  }
+}
+
+async function readDetail(response: Response): Promise<string | null> {
+  try {
+    const body: unknown = await response.json();
+    return typeof body === "object" && body !== null && "detail" in body && typeof body.detail === "string" ? body.detail : null;
+  } catch {
+    return null;
   }
 }
 
@@ -22,7 +34,7 @@ export async function postJson<TResponse>(
   });
 
   if (!response.ok) {
-    throw new HttpError(response.status, `Request failed (${response.status}).`);
+    throw new HttpError(response.status, `Request failed (${response.status}).`, await readDetail(response));
   }
 
   return response.json() as Promise<TResponse>;

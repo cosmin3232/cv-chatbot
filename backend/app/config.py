@@ -15,6 +15,12 @@ class Settings(BaseSettings):
     runpod_api_key: SecretStr | None = None
     # Includes queueing and cold start, rather than just model execution.
     runpod_timeout_seconds: float = Field(default=300, gt=0, le=300)
+    # Match the endpoint's idle timeout: Runpod bills those seconds after a job too.
+    runpod_idle_seconds: float = Field(default=30, ge=0, le=3600)
+    # Daily spending limits, applied only with Runpod. Days are UTC; 0 minutes pauses the AI.
+    daily_gpu_minutes: float = Field(default=60, ge=0, le=1440)
+    daily_chats_per_visitor: int = Field(default=30, ge=1)
+    daily_job_matches_per_visitor: int = Field(default=5, ge=1)
     ollama_url: str = "http://127.0.0.1:11434"
     ollama_model: str = "llama3.1:8b"
     ollama_num_gpu: int | None = Field(default=None, ge=0, le=256)
