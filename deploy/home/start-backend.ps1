@@ -18,11 +18,14 @@ if ($InstallStartup) {
     exit
 }
 
+Set-Location (Join-Path $PSScriptRoot "..\..\backend")
+$setting = Get-Content .env | Select-String '^PUBLIC_FRONTEND_ORIGIN=(https://\S+)$' | Select-Object -Last 1
+if (-not $setting) { throw "Set PUBLIC_FRONTEND_ORIGIN=https://your-site in backend/.env first." }
+
 # These override backend/.env, so local development keeps its own settings.
-$env:FRONTEND_ORIGIN = "https://hcosm.dev"
+$env:FRONTEND_ORIGIN = $setting.Matches[0].Groups[1].Value
 $env:FORWARDED_ALLOW_IPS = "127.0.0.1"
 
-Set-Location (Join-Path $PSScriptRoot "..\..\backend")
 New-Item -ItemType Directory -Force storage | Out-Null
 $log = "storage\public-backend.log"
 Write-Output "Backend running on http://127.0.0.1:$Port. Log: backend\$log. Press Ctrl+C to stop."

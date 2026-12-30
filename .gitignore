@@ -27,3 +27,13 @@ venv/
 
 # Owner-only uploaded job descriptions, including SQLite sidecar files
 /backend/storage/
+
+# Private data saved anywhere else by mistake
+*.pdf
+*.docx
+!/backend/examples/job-description.docx
+*.sqlite3
+*.sqlite3-*
+*.db
+/.claude/
+.vercel/

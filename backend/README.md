@@ -221,10 +221,10 @@ Production addresses:
 
 | Part | Address | Setting |
 | --- | --- | --- |
-| Frontend (Vercel, root directory `frontend`) | `https://hcosm.dev` | `NEXT_PUBLIC_API_URL` in Vercel: the backend address below, without a trailing slash |
-| Backend (own computer, Tailscale Funnel) | `https://YOUR-COMPUTER.YOUR-TAILNET.ts.net` | `FRONTEND_ORIGIN=https://hcosm.dev`, set by the start script |
+| Frontend (Vercel, root directory `frontend`) | `https://your-site.example` | `NEXT_PUBLIC_API_URL` in Vercel: the backend address below, without a trailing slash |
+| Backend (own computer, Tailscale Funnel) | `https://YOUR-COMPUTER.YOUR-TAILNET.ts.net` | `PUBLIC_FRONTEND_ORIGIN=https://your-site.example` in `backend/.env`, applied by the start script |
 
-The backend allows one exact origin, so redirect `www.hcosm.dev` to `hcosm.dev` in Vercel. Browsers only open `.dev` domains over HTTPS, so the API needs a certificate too. `data/knowledge.md` and `.env` are not in Git; on another server, copy them privately.
+The backend allows one exact origin, so redirect the `www` address to the main one in Vercel. The site uses HTTPS, so the API needs a certificate too. `data/knowledge.md` and `.env` are not in Git; on another server, copy them privately.
 
 ### Host on your own computer
 
@@ -245,6 +245,6 @@ tailscale funnel --https=443 off
 Stop-Process -Id (Get-NetTCPConnection -LocalPort 8000 -State Listen).OwningProcess
 ```
 
-Funnel supports only `ts.net` addresses, so `api.hcosm.dev` is not used. It replaces `X-Forwarded-For` with the visitor's address, which the per-visitor limits rely on. Cloudflare Tunnel does not fit this API: it ends requests that send nothing for 100 seconds, and chat can take 300. The computer must stay awake, online and signed in. Errors are in `storage/public-backend.log`. Stop the script before developing on port 8000.
+Funnel supports only `ts.net` addresses, so a custom API domain is not possible with it. It replaces `X-Forwarded-For` with the visitor's address, which the per-visitor limits rely on. Cloudflare Tunnel does not fit this API: it ends requests that send nothing for 100 seconds, and chat can take 300. The computer must stay awake, online and signed in. Errors are in `storage/public-backend.log`. Stop the script before developing on port 8000.
 
 Keep Ollama private and expose only the application through HTTPS when deploying. Rate limits and concurrency are process-local, so use one API worker for this configuration. Source references are model-generated text, not independently verified citations. Streaming responses can be added after the basic model quality and latency are measured.
