@@ -13,7 +13,7 @@ from .knowledge import load_knowledge
 from .models import ChatRequest, ChatResponse
 from .runtime import agent_session, metered_inference
 from .job_match.routes import router as job_match_router
-from .job_match.uploads import UploadBodyLimit, router as upload_router
+from .job_match.uploads import RequestBodyLimit, router as upload_router
 from .job_store import JobStore
 from .conversation_store import ConversationStore, MessageConflict
 from .usage_store import UsageStore
@@ -44,7 +44,7 @@ def create_app(settings: Settings | None = None, transport: httpx.AsyncBaseTrans
     app.state.settings = config
     app.include_router(job_match_router)
     app.include_router(upload_router)
-    app.add_middleware(UploadBodyLimit)
+    app.add_middleware(RequestBodyLimit)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=[config.frontend_origin],

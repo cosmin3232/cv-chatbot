@@ -53,16 +53,36 @@ def enforce_rate_limit(request: Request):
     entries.append(now)
 
 
+async def _usage(method, *args):
+    """Without a working record, refuse the request rather than risk unlimited use."""
+    try:
+        return await asyncio.to_thread(method, *args)
+    except sqlite3.Error as exc:
+        logger.exception("Could not read or record today's usage")
+        raise HTTPException(503, "Usage limits could not be checked. Please try again later.") from exc
+
+
+async def enforce_upload_limits(request: Request):
+    config, store = request.app.state.settings, request.app.state.usage_store
+    uploads, all_uploads, _ = await _usage(store.used_today, visitor_address(request), "upload")
+    if uploads >= config.daily_uploads_per_visitor:
+        raise HTTPException(429, f"You have reached today's limit of {config.daily_uploads_per_visitor} uploads. "
+                                 "You can still paste the job description as text.")
+    if all_uploads >= config.daily_uploads_total:
+        raise HTTPException(429, "Uploads have reached their limit for today. You can still paste the job description as text.")
+
+
+async def record_upload(request: Request):
+    """Call before extracting and while holding document_lock, so the check above stays valid."""
+    await _usage(request.app.state.usage_store.start, visitor_address(request), "upload", 0)
+
+
 async def enforce_daily_limits(request: Request, kind: RequestKind):
     config = request.app.state.settings
     if config.inference_provider != "runpod":
         return
-    try:
-        requests, gpu_seconds = await asyncio.to_thread(
-            request.app.state.usage_store.used_today, visitor_address(request), kind)
-    except sqlite3.Error as exc:
-        logger.exception("Could not read today's usage")
-        raise HTTPException(503, "Usage limits could not be checked. Please try again later.") from exc
+    requests, _, gpu_seconds = await _usage(
+        request.app.state.usage_store.used_today, visitor_address(request), kind)
     allowed, label = {
         "chat": (config.daily_chats_per_visitor, "questions"),
         "job_match": (config.daily_job_matches_per_visitor, "job analyses"),
@@ -82,12 +102,7 @@ async def metered_inference(request: Request, kind: RequestKind):
         return
     store = request.app.state.usage_store
     longest = config.chat_timeout_seconds if kind == "chat" else config.job_match_timeout_seconds
-    try:
-        usage_id = await asyncio.to_thread(
-            store.start, visitor_address(request), kind, longest + config.runpod_idle_seconds)
-    except sqlite3.Error as exc:
-        logger.exception("Could not record a billed request")
-        raise HTTPException(503, "Usage limits could not be checked. Please try again later.") from exc
+    usage_id = await _usage(store.start, visitor_address(request), kind, longest + config.runpod_idle_seconds)
     started = monotonic()
     try:
         yield

@@ -9,31 +9,35 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
 from ..ingest import extract_document
-from ..runtime import enforce_rate_limit
+from ..runtime import enforce_rate_limit, enforce_upload_limits, record_upload
 
 MAX_FILE_BYTES = 5 * 1024 * 1024
 MAX_REQUEST_BYTES = MAX_FILE_BYTES + 65536
+# Comfortably above the longest accepted JSON text, even when every character is escaped.
+MAX_JSON_BYTES = 256 * 1024
 UPLOAD_PATH = "/api/job-description/extract"
 router = APIRouter(tags=["Job match"])
 logger = logging.getLogger(__name__)
 
 
-class UploadBodyLimit:
-    """Bound streamed multipart bytes before the parser can spool a large upload."""
+class RequestBodyLimit:
+    """Bound every streamed body before a parser can hold it in memory or spool it to disk."""
     def __init__(self, app):
         self.app = app
 
     async def __call__(self, scope, receive, send):
-        if scope["type"] != "http" or scope["path"] != UPLOAD_PATH:
+        if scope["type"] != "http":
             return await self.app(scope, receive, send)
+        limit, message_text = ((MAX_REQUEST_BYTES, "Upload exceeds the 5 MB file limit.")
+                               if scope["path"] == UPLOAD_PATH else (MAX_JSON_BYTES, "The request is too large."))
         total = 0
 
         async def limited_receive():
             nonlocal total
             message = await receive()
             total += len(message.get("body", b""))
-            if total > MAX_REQUEST_BYTES:
-                raise HTTPException(413, "Upload exceeds the 5 MB file limit.")
+            if total > limit:
+                raise HTTPException(413, message_text)
             return message
 
         await self.app(scope, limited_receive, send)
@@ -67,6 +71,7 @@ async def extract_description(request: Request):
     if request.app.state.document_lock.locked():
         raise HTTPException(503, "Another document is being processed. Please try again shortly.")
     async with request.app.state.document_lock:
+        await enforce_upload_limits(request)
         try:
             async with request.form(max_files=1, max_fields=0) as form:
                 file = form.get("file")
@@ -81,6 +86,7 @@ async def extract_description(request: Request):
                     raise HTTPException(413, "Upload exceeds 5 MB.")
                 if not data:
                     raise HTTPException(422, "The uploaded file is empty.")
+                await record_upload(request)
                 try:
                     text = await asyncio.to_thread(extract_upload, data, suffix)
                 except ValueError as exc:

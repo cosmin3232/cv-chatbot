@@ -21,6 +21,9 @@ class Settings(BaseSettings):
     daily_gpu_minutes: float = Field(default=60, ge=0, le=1440)
     daily_chats_per_visitor: int = Field(default=30, ge=1)
     daily_job_matches_per_visitor: int = Field(default=5, ge=1)
+    # Uploads are saved to disk, so these apply with every provider.
+    daily_uploads_per_visitor: int = Field(default=10, ge=1)
+    daily_uploads_total: int = Field(default=50, ge=0)
     ollama_url: str = "http://127.0.0.1:11434"
     ollama_model: str = "llama3.1:8b"
     ollama_num_gpu: int | None = Field(default=None, ge=0, le=256)

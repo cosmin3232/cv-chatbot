@@ -1,4 +1,4 @@
-import { HttpError, postJson } from "./http-client.ts";
+import { HttpError, postJson, readDetail } from "./http-client.ts";
 
 export type MatchStatus = "supported" | "partial" | "gap" | "unknown";
 export type RequirementAssessment = {
@@ -68,7 +68,7 @@ async function extract(file: File, signal?: AbortSignal): Promise<{ text: string
   const response = await fetch(`${apiUrl()}/api/job-description/extract`, {
     method: "POST", body: form, signal: withTimeout(signal, 60_000),
   });
-  if (!response.ok) throw new HttpError(response.status, `Upload failed (${response.status}).`);
+  if (!response.ok) throw new HttpError(response.status, `Upload failed (${response.status}).`, await readDetail(response));
   const result: unknown = await response.json();
   if (!isObject(result) || !isText(result.text) || result.text.length > 8000 || !isStrings(result.warnings)) {
     throw new Error("The server returned an invalid document preview.");

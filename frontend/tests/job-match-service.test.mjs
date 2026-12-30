@@ -74,6 +74,8 @@ test("analysis cancellation propagates to the request", async (t) => {
 test("backend errors and invalid upload previews propagate", async (t) => {
   t.mock.method(globalThis, "fetch", async () => new Response(null, { status: 429 }));
   await assert.rejects(jobMatchService.analyze(description), (error) => error.status === 429);
+  t.mock.method(globalThis, "fetch", async () => Response.json({ detail: "Paste the text instead." }, { status: 429 }));
+  await assert.rejects(jobMatchService.extract(new File(["test"], "job.pdf")), (error) => error.status === 429 && error.detail === "Paste the text instead.");
   t.mock.method(globalThis, "fetch", async () => Response.json({ text: "", warnings: [] }));
   await assert.rejects(jobMatchService.extract(new File(["test"], "job.pdf")), /invalid document preview/);
 });

@@ -1,4 +1,4 @@
-"""Today's billed inference requests, kept in SQLite so a restart cannot reset the limits."""
+"""Today's billed inference requests and uploads, kept in SQLite so a restart cannot reset the limits."""
 
 from contextlib import closing
 from datetime import datetime, timezone
@@ -31,13 +31,14 @@ class UsageStore:
             """)
             connection.execute("CREATE INDEX IF NOT EXISTS usage_by_day ON inference_usage(day)")
 
-    def used_today(self, visitor: str, kind: str) -> tuple[int, float]:
-        """Return this visitor's requests of one kind, and everyone's GPU seconds."""
+    def used_today(self, visitor: str, kind: str) -> tuple[int, int, float]:
+        """Return this visitor's and everyone's requests of one kind, and everyone's GPU seconds."""
         with closing(self._connect()) as connection:
             return connection.execute("""
-                SELECT COUNT(CASE WHEN visitor = ? AND kind = ? THEN 1 END), COALESCE(SUM(gpu_seconds), 0)
+                SELECT COUNT(CASE WHEN visitor = ? AND kind = ? THEN 1 END),
+                       COUNT(CASE WHEN kind = ? THEN 1 END), COALESCE(SUM(gpu_seconds), 0)
                 FROM inference_usage WHERE day = ?
-            """, (visitor, kind, today())).fetchone()
+            """, (visitor, kind, kind, today())).fetchone()
 
     def start(self, visitor: str, kind: str, reserved_seconds: float) -> int:
         """Charge the maximum first: a crash then leaves too much recorded, never too little."""

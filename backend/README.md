@@ -186,7 +186,7 @@ The archive has no public listing, retrieval, download, or delete routes, and no
 
 Export refuses to overwrite an existing file. Uploads remain until the owner deletes them; no automatic expiry is configured. Deletion removes the archive record, not any prior exports or backups. `backend/storage/`, including SQLite WAL/SHM sidecars, is excluded from Git. Access is limited by the backend machine's filesystem permissions; do not serve this directory as static files. Back up SQLite using a SQLite-aware backup tool or stop the backend before copying the database and any remaining sidecar files.
 
-Uploads share the per-IP rate limit and have a separate one-at-a-time extraction lock. Hostile document parsing still needs process-level resource isolation and proxy request limits before public deployment. The frontend supports cancellation, errors and retry; browser cancellation does not guarantee an already submitted local model generation stops immediately.
+Uploads share the per-IP rate limit and have a separate one-at-a-time extraction lock. Each visitor can upload `DAILY_UPLOADS_PER_VISITOR` files per UTC day (default 10), and all visitors together `DAILY_UPLOADS_TOTAL` (default 50, at most about 250 MB). These limits apply with every inference provider. Files that fail extraction count; files with a wrong type or size do not. Every other request body is limited to 256 KB. Extraction has no time limit or process isolation, so a hostile document could keep one CPU core busy and block other uploads. The frontend supports cancellation, errors and retry; browser cancellation does not guarantee an already submitted local model generation stops immediately.
 
 Live verification on this checkout succeeded for one FastAPI requirement using `llama3.1:8b`, `OLLAMA_NUM_GPU=0`, and an 8,192-token analysis context. It took about 120 seconds. Automatic GPU selection failed locally with a CUDA/PTX toolchain error. Accuracy and latency for longer job descriptions still need evaluation.
 
@@ -204,9 +204,30 @@ Production addresses:
 
 | Part | Address | Setting |
 | --- | --- | --- |
-| Frontend (Vercel, root directory `frontend`) | `https://hcosm.dev` | `NEXT_PUBLIC_API_URL=https://api.hcosm.dev` in Vercel |
-| Backend (host to be chosen) | `https://api.hcosm.dev` | `FRONTEND_ORIGIN=https://hcosm.dev` in the server's `.env` |
+| Frontend (Vercel, root directory `frontend`) | `https://hcosm.dev` | `NEXT_PUBLIC_API_URL` in Vercel: the backend address below, without a trailing slash |
+| Backend (own computer, Tailscale Funnel) | `https://YOUR-COMPUTER.YOUR-TAILNET.ts.net` | `FRONTEND_ORIGIN=https://hcosm.dev`, set by the start script |
 
-The backend allows one exact origin, so redirect `www.hcosm.dev` to `hcosm.dev` in Vercel. Browsers only open `.dev` domains over HTTPS, so the API needs a certificate too. `data/knowledge.md` and `.env` are not in Git; copy them to the server privately.
+The backend allows one exact origin, so redirect `www.hcosm.dev` to `hcosm.dev` in Vercel. Browsers only open `.dev` domains over HTTPS, so the API needs a certificate too. `data/knowledge.md` and `.env` are not in Git; on another server, copy them privately.
 
-This is a local development setup. Keep Ollama private and expose only the application through HTTPS when deploying. Rate limits and concurrency are process-local, so use one API worker for this configuration. Public deployment still needs a hosting decision, request-size limits at the proxy, correct trusted-proxy/IP settings, and an availability plan for the machine running Ollama. Source references are model-generated text, not independently verified citations. Streaming responses can be added after the basic model quality and latency are measured.
+### Host on your own computer
+
+[start-backend.ps1](../deploy/home/start-backend.ps1) runs one backend process on `127.0.0.1:8000` and restarts it if it stops. Tailscale Funnel gives it a public HTTPS address without opening router ports. Run from the repository root:
+
+```powershell
+# Start now, or start hidden at every Windows sign-in
+powershell -File deploy/home/start-backend.ps1
+powershell -File deploy/home/start-backend.ps1 -InstallStartup
+
+# Publish it; this survives restarts
+tailscale funnel --bg 8000
+
+# Take it offline
+tailscale funnel --https=443 off
+
+# Load code or .env changes: the script starts a new process within seconds
+Stop-Process -Id (Get-NetTCPConnection -LocalPort 8000 -State Listen).OwningProcess
+```
+
+Funnel supports only `ts.net` addresses, so `api.hcosm.dev` is not used. It replaces `X-Forwarded-For` with the visitor's address, which the per-visitor limits rely on. Cloudflare Tunnel does not fit this API: it ends requests that send nothing for 100 seconds, and chat can take 300. The computer must stay awake, online and signed in. Errors are in `storage/public-backend.log`. Stop the script before developing on port 8000.
+
+Keep Ollama private and expose only the application through HTTPS when deploying. Rate limits and concurrency are process-local, so use one API worker for this configuration. Source references are model-generated text, not independently verified citations. Streaming responses can be added after the basic model quality and latency are measured.

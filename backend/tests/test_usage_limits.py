@@ -1,7 +1,9 @@
+from io import BytesIO
 import sqlite3
 from types import SimpleNamespace
 from uuid import uuid4
 
+from docx import Document
 import httpx
 import pytest
 from fastapi.testclient import TestClient
@@ -41,6 +43,19 @@ def chat(client, **options):
 
 def job_match(client):
     return client.post("/api/job-match", json={"jobDescription": "Python API development experience is required."})
+
+
+def upload(client, name="job.docx", data=None):
+    if data is None:
+        document, output = Document(), BytesIO()
+        document.add_paragraph("Python development experience is required.")
+        document.save(output)
+        data = output.getvalue()
+    return client.post("/api/job-description/extract", files={"file": (name, data)})
+
+
+def saved_uploads(client):
+    return len(client.app.state.job_store.list_uploads())
 
 
 def rows(settings):
@@ -100,8 +115,8 @@ def test_unfinished_request_keeps_the_maximum_charged(settings):
     store = UsageStore(settings.resolved_job_storage_path)
     store.initialize()
     store.start("203.0.113.1", "chat", 330)  # A crash means finish() never runs.
-    assert store.used_today("203.0.113.1", "chat") == (1, 330)
-    assert store.used_today("203.0.113.2", "chat") == (0, 330)
+    assert store.used_today("203.0.113.1", "chat") == (1, 1, 330)
+    assert store.used_today("203.0.113.2", "chat") == (0, 1, 330)
 
 
 def test_timed_out_job_is_charged_for_its_time(settings):
@@ -165,3 +180,59 @@ def test_forwarded_address_is_used_only_from_a_trusted_proxy(settings):
         with TestClient(app, client=(peer, 1)) as client:
             assert chat(client, headers=headers).status_code == 200
     assert [row[1] for row in rows(settings)] == ["203.0.113.5", "192.0.2.10"]
+
+
+@pytest.mark.parametrize("provider", ["runpod", "ollama"])
+def test_uploads_are_limited_per_visitor_and_in_total(settings, provider):
+    settings.inference_provider = provider
+    settings.daily_uploads_per_visitor, settings.daily_uploads_total = 2, 3
+    app = create_app(settings, httpx.MockTransport(Runpod()))
+    with TestClient(app, client=("203.0.113.1", 1)) as client:
+        assert [upload(client).status_code for _ in range(3)] == [200, 200, 429]
+        assert "limit of 2 uploads" in upload(client).json()["detail"]
+        assert chat(client).status_code == (200 if provider == "runpod" else 502)  # Counted separately.
+    with TestClient(app, client=("203.0.113.2", 1)) as client:
+        assert upload(client).status_code == 200
+        blocked = upload(client)
+        assert blocked.status_code == 429 and "limit for today" in blocked.json()["detail"]
+        assert saved_uploads(client) == 3
+        assert not client.app.state.document_lock.locked()
+
+
+def test_unreadable_documents_count_but_rejected_files_do_not(settings):
+    settings.daily_uploads_per_visitor = 1
+    with TestClient(create_app(settings)) as client:
+        assert upload(client, "bad.exe", b"data").status_code == 415
+        assert upload(client, "empty.pdf", b"").status_code == 422
+        assert upload(client, "bad.pdf", b"not a PDF").status_code == 422  # Costs parsing work.
+        assert upload(client).status_code == 429
+
+
+def test_unreadable_usage_blocks_uploads(settings, monkeypatch):
+    with TestClient(create_app(settings)) as client:
+        for method in ("used_today", "start"):
+            with monkeypatch.context() as patch:
+                def fail(*args):
+                    raise sqlite3.OperationalError("disk problem")
+                patch.setattr(client.app.state.usage_store, method, fail)
+                assert upload(client).status_code == 503
+        assert saved_uploads(client) == 0
+
+
+@pytest.mark.parametrize("path", ["/api/chat", "/api/job-match"])
+def test_large_json_is_stopped_while_streaming(settings, path):
+    sent = []
+
+    def body():
+        for _ in range(100):
+            sent.append(1)
+            yield b" " * 65536
+    runpod = Runpod()
+    with TestClient(create_app(settings, httpx.MockTransport(runpod))) as client:
+        assert client.post(path, content=body(), headers={"content-type": "application/json"}).status_code == 413
+        # The longest valid message still fits when every character is escaped.
+        longest = "\U0001f600" * 2000
+        response = client.post("/api/chat", json={"conversationId": str(uuid4()), "prompt": longest,
+                                                  "history": [{"role": "user", "content": longest}] * 2})
+        assert response.status_code == 200
+    assert runpod.jobs == 1

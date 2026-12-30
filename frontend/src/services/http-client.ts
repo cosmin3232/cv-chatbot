@@ -11,7 +11,7 @@ export class HttpError extends Error {
   }
 }
 
-async function readDetail(response: Response): Promise<string | null> {
+export async function readDetail(response: Response): Promise<string | null> {
   try {
     const body: unknown = await response.json();
     return typeof body === "object" && body !== null && "detail" in body && typeof body.detail === "string" ? body.detail : null;
