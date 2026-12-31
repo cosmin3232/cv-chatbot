@@ -1,4 +1,6 @@
 from io import BytesIO
+import sys
+from time import monotonic
 from zipfile import ZipFile, ZIP_DEFLATED
 
 from docx import Document
@@ -72,3 +74,34 @@ def test_extracted_text_limit():
     with TestClient(create_app(Settings(_env_file=None))) as client:
         response = client.post("/api/job-description/extract", files={"file": ("long.docx", data.getvalue())})
         assert response.status_code == 422
+
+
+def test_slow_document_is_abandoned(monkeypatch):
+    monkeypatch.setattr("app.job_match.uploads.WORKER", [sys.executable, "-c", "import time; time.sleep(60)"])
+    with TestClient(create_app(Settings(_env_file=None, upload_extract_seconds=1))) as client:
+        started = monotonic()
+        response = client.post("/api/job-description/extract", files={"file": ("slow.pdf", b"%PDF-1.7")})
+        assert monotonic() - started < 30
+        assert response.status_code == 422
+        assert "too long" in response.json()["detail"]
+        assert client.app.state.job_store.list_uploads() == []
+        # The next visitor is not blocked.
+        assert not client.app.state.document_lock.locked()
+
+
+def test_crashed_reader_reveals_nothing(monkeypatch):
+    monkeypatch.setattr("app.job_match.uploads.WORKER", [sys.executable, "-c", "raise SystemExit('C:/private/path')"])
+    with TestClient(create_app(Settings(_env_file=None))) as client:
+        response = client.post("/api/job-description/extract", files={"file": ("crash.pdf", b"%PDF-1.7")})
+        assert response.status_code == 422
+        assert "private" not in response.text
+        assert "Could not extract" in response.json()["detail"]
+
+
+def test_api_docs_can_be_turned_off():
+    with TestClient(create_app(Settings(_env_file=None))) as client:
+        assert client.get("/docs").status_code == 200
+    with TestClient(create_app(Settings(_env_file=None, api_docs=False))) as client:
+        for path in ("/docs", "/redoc", "/openapi.json"):
+            assert client.get(path).status_code == 404
+        assert client.get("/health").status_code == 200

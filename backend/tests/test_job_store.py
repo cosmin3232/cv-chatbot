@@ -3,6 +3,7 @@ from hashlib import sha256
 from io import BytesIO
 import json
 import sqlite3
+import sys
 from uuid import UUID
 
 from docx import Document
@@ -97,6 +98,9 @@ def test_local_owner_commands(tmp_path, capsys):
     archive_command(["export", document_id, str(target)])
     capsys.readouterr()
     assert target.read_bytes() == b"original bytes"
+    if sys.platform == "win32":
+        # Marked as an internet download, so Office opens the visitor's file in Protected View.
+        assert "ZoneId=3" in open(f"{target}:Zone.Identifier").read()
     with pytest.raises(SystemExit) as exc:
         archive_command(["export", document_id, str(target)])
     assert exc.value.code == 1

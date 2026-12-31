@@ -47,7 +47,8 @@ def create_app(settings: Settings | None = None, transport: httpx.AsyncBaseTrans
                 if app.state.claude is not None:
                     await app.state.claude.close()
 
-    app = FastAPI(title="CV Chatbot API", lifespan=lifespan)
+    # Without the schema, FastAPI serves neither /docs nor /redoc.
+    app = FastAPI(title="CV Chatbot API", lifespan=lifespan, openapi_url="/openapi.json" if config.api_docs else None)
     app.state.settings = config
     app.include_router(job_match_router)
     app.include_router(upload_router)

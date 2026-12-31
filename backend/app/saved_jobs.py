@@ -4,9 +4,17 @@ import argparse
 import json
 from pathlib import Path
 import sqlite3
+import sys
 
 from .config import Settings
 from .job_store import JobStore
+
+
+def mark_as_downloaded(path: Path):
+    """Add the mark Windows gives internet downloads, so Office opens a visitor's file in Protected View."""
+    # Absolute, or a one-letter file name would be read as a drive.
+    with open(f"{path.resolve()}:Zone.Identifier", "w") as mark:
+        mark.write("[ZoneTransfer]\nZoneId=3\n")
 
 
 def main(argv=None):
@@ -43,7 +51,17 @@ def main(argv=None):
                 content = document["extracted_text"].encode("utf-8") if args.text else document["original_file"]
                 with args.output.open("xb") as output:
                     output.write(content)
+                if not args.text and sys.platform == "win32":
+                    try:
+                        mark_as_downloaded(args.output)
+                    except OSError:
+                        # Only NTFS drives can hold the mark; an unmarked visitor's file is not left behind.
+                        args.output.unlink()
+                        parser.exit(1, "Export failed: this drive cannot mark the file as downloaded. "
+                                       "Export to an NTFS drive, or use --text.\n")
                 print(f"Exported to {args.output}")
+                if not args.text:
+                    print("This file came from a visitor. Keep it in Protected View: do not enable editing or macros.")
     except (OSError, sqlite3.Error, ValueError, RuntimeError) as exc:
         parser.exit(1, f"Archive command failed: {exc}\n")
 

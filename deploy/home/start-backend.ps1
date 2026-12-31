@@ -25,6 +25,8 @@ if (-not $setting) { throw "Set PUBLIC_FRONTEND_ORIGIN=https://your-site in back
 # These override backend/.env, so local development keeps its own settings.
 $env:FRONTEND_ORIGIN = $setting.Matches[0].Groups[1].Value
 $env:FORWARDED_ALLOW_IPS = "127.0.0.1"
+# Visitors do not need the interactive API pages.
+$env:API_DOCS = "false"
 
 New-Item -ItemType Directory -Force storage | Out-Null
 $log = "storage\public-backend.log"

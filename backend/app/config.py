@@ -32,6 +32,10 @@ class Settings(BaseSettings):
     # Uploads are saved to disk, so these apply with every provider.
     daily_uploads_per_visitor: int = Field(default=10, ge=1)
     daily_uploads_total: int = Field(default=50, ge=0)
+    # A document still being read after this long is abandoned, so a hostile file cannot block uploads.
+    upload_extract_seconds: float = Field(default=20, gt=0, le=300)
+    # The public start script turns off /docs, /redoc and /openapi.json.
+    api_docs: bool = True
     ollama_url: str = "http://127.0.0.1:11434"
     ollama_model: str = "llama3.1:8b"
     ollama_num_gpu: int | None = Field(default=None, ge=0, le=256)

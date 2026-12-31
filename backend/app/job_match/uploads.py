@@ -1,14 +1,15 @@
 import asyncio
+import json
 import logging
 import sqlite3
+import subprocess
+import sys
 from pathlib import Path
-from tempfile import TemporaryDirectory
-from zipfile import ZipFile
 
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
-from ..ingest import extract_document
+from ..config import BACKEND_DIR
 from ..runtime import enforce_rate_limit, enforce_upload_limits, record_upload
 
 MAX_FILE_BYTES = 5 * 1024 * 1024
@@ -16,6 +17,7 @@ MAX_REQUEST_BYTES = MAX_FILE_BYTES + 65536
 # Comfortably above the longest accepted JSON text, even when every character is escaped.
 MAX_JSON_BYTES = 256 * 1024
 UPLOAD_PATH = "/api/job-description/extract"
+WORKER = [sys.executable, "-m", "app.job_match.extract_worker"]
 router = APIRouter(tags=["Job match"])
 logger = logging.getLogger(__name__)
 
@@ -49,16 +51,20 @@ class ExtractedDescription(BaseModel):
     warnings: list[str]
 
 
-def extract_upload(data: bytes, suffix: str) -> str:
-    with TemporaryDirectory(prefix="cv-chatbot-jd-") as directory:
-        path = Path(directory) / ("job-description" + suffix)
-        path.write_bytes(data)
-        if suffix == ".docx":
-            with ZipFile(path) as archive:
-                files = archive.infolist()
-                if len(files) > 1000 or sum(item.file_size for item in files) > 10 * 1024 * 1024:
-                    raise ValueError("Expanded Word document is too large.")
-        return extract_document(path, pdf_label="Job description", docx_label="Job description", max_pages=10, max_characters=8000)
+def extract_upload(data: bytes, suffix: str, seconds: float) -> str:
+    """Read the document in a separate process, which is stopped if a hostile file keeps a parser busy."""
+    try:
+        worker = subprocess.run([*WORKER, suffix], input=data, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                timeout=seconds, cwd=BACKEND_DIR)
+    except subprocess.TimeoutExpired as exc:
+        logger.warning("Stopped reading an upload after %s seconds", seconds)
+        raise ValueError("This document took too long to read. Paste the description as text instead.") from exc
+    if worker.returncode:
+        raise RuntimeError("The document could not be read.")
+    result = json.loads(worker.stdout)
+    if "error" in result:
+        raise ValueError(result["error"])
+    return result["text"]
 
 
 @router.post(UPLOAD_PATH, response_model=ExtractedDescription, openapi_extra={
@@ -88,7 +94,8 @@ async def extract_description(request: Request):
                     raise HTTPException(422, "The uploaded file is empty.")
                 await record_upload(request)
                 try:
-                    text = await asyncio.to_thread(extract_upload, data, suffix)
+                    text = await asyncio.to_thread(
+                        extract_upload, data, suffix, request.app.state.settings.upload_extract_seconds)
                 except ValueError as exc:
                     raise HTTPException(422, str(exc)) from exc
                 except Exception as exc:

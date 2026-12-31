@@ -70,7 +70,7 @@ Knowledge is limited to 12,000 characters; oversized documents are rejected rath
 .venv/Scripts/python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
-Interactive API documentation: http://localhost:8000/docs
+Interactive API documentation: http://localhost:8000/docs. Set `API_DOCS=false` to turn off `/docs`, `/redoc` and `/openapi.json`; the public start script does.
 
 `GET /health` reports API liveness, knowledge availability, and the configured model. It does not check whether Ollama or its model is ready.
 
@@ -176,7 +176,7 @@ The timeout and output budgets are independent of chat; the context window is sh
 
 If the installed Ollama GPU runner fails with a CUDA/toolchain error, set `OLLAMA_NUM_GPU=0` in `backend/.env` to request CPU-only inference for both chat and job analysis. Leaving it unset retains Ollama's automatic GPU selection. CPU inference can be slower; use a locally available model and measure latency. No driver changes or automatic model downloads are performed by the app.
 
-`POST /api/job-description/extract` accepts one multipart `file` field and returns `{ "documentId": "...", "text": "...", "warnings": ["..."] }`. It uses neutral job-description labels, not CV labels. Uploads are limited to 5 MB, PDFs to 10 pages, and extracted text to 8,000 characters. Expanded DOCX archives are limited to 10 MB and 1,000 entries. Streamed request bodies are bounded before multipart parsing can spool a large file. Temporary extraction files and multipart files are cleaned up after the original bytes and extracted text are saved in SQLite; uploaded text never replaces `knowledge.md`. Scanned PDFs require OCR elsewhere or pasted text. Review the preview for extraction errors before submitting it for analysis.
+`POST /api/job-description/extract` accepts one multipart `file` field and returns `{ "documentId": "...", "text": "...", "warnings": ["..."] }`. It uses neutral job-description labels, not CV labels. Uploads are limited to 5 MB, PDFs to 10 pages, and extracted text to 8,000 characters. Expanded DOCX archives are limited to 10 MB and 1,000 entries. Streamed request bodies are bounded before multipart parsing can spool a large file. Each document is read in a separate process, which is stopped after `UPLOAD_EXTRACT_SECONDS` (default 20) with a 422. Temporary extraction files and multipart files are cleaned up after the original bytes and extracted text are saved in SQLite; uploaded text never replaces `knowledge.md`. Scanned PDFs require OCR elsewhere or pasted text. Review the preview for extraction errors before submitting it for analysis.
 
 ## Private saved job descriptions
 
@@ -201,9 +201,9 @@ The archive has no public listing, retrieval, download, or delete routes, and no
 .venv/Scripts/python.exe -m app.saved_jobs delete DOCUMENT_ID
 ```
 
-Export refuses to overwrite an existing file. Uploads remain until the owner deletes them; no automatic expiry is configured. Deletion removes the archive record, not any prior exports or backups. `backend/storage/`, including SQLite WAL/SHM sidecars, is excluded from Git. Access is limited by the backend machine's filesystem permissions; do not serve this directory as static files. Back up SQLite using a SQLite-aware backup tool or stop the backend before copying the database and any remaining sidecar files.
+Export refuses to overwrite an existing file. An exported original is a visitor's file: on Windows it gets the mark of an internet download, so Word opens it in Protected View and blocks its macros. That mark needs an NTFS drive; elsewhere the export is refused, and `--text` still works. Uploads remain until the owner deletes them; no automatic expiry is configured. Deletion removes the archive record, not any prior exports or backups. `backend/storage/`, including SQLite WAL/SHM sidecars, is excluded from Git. Access is limited by the backend machine's filesystem permissions; do not serve this directory as static files. Back up SQLite using a SQLite-aware backup tool or stop the backend before copying the database and any remaining sidecar files.
 
-Uploads share the per-IP rate limit and have a separate one-at-a-time extraction lock. Each visitor can upload `DAILY_UPLOADS_PER_VISITOR` files per UTC day (default 10), and all visitors together `DAILY_UPLOADS_TOTAL` (default 50, at most about 250 MB). These limits apply with every inference provider. Files that fail extraction count; files with a wrong type or size do not. Every other request body is limited to 256 KB. Extraction has no time limit or process isolation, so a hostile document could keep one CPU core busy and block other uploads. The frontend supports cancellation, errors and retry; browser cancellation does not guarantee an already submitted local model generation stops immediately.
+Uploads share the per-IP rate limit and have a separate one-at-a-time extraction lock. Each visitor can upload `DAILY_UPLOADS_PER_VISITOR` files per UTC day (default 10), and all visitors together `DAILY_UPLOADS_TOTAL` (default 50, at most about 250 MB). These limits apply with every inference provider. Files that fail extraction count; files with a wrong type or size do not. Every other request body is limited to 256 KB. A hostile document can keep one CPU core busy and block other uploads only until the extraction time limit. The extraction process has the backend's own access to the computer and no memory limit, so it bounds time, not what a parser bug could reach. The frontend supports cancellation, errors and retry; browser cancellation does not guarantee an already submitted local model generation stops immediately.
 
 Live verification on this checkout succeeded for one FastAPI requirement using `llama3.1:8b`, `OLLAMA_NUM_GPU=0`, and an 8,192-token analysis context. It took about 120 seconds. Automatic GPU selection failed locally with a CUDA/PTX toolchain error. Accuracy and latency for longer job descriptions still need evaluation.
 
@@ -228,7 +228,7 @@ The backend allows one exact origin, so redirect the `www` address to the main o
 
 ### Host on your own computer
 
-[start-backend.ps1](../deploy/home/start-backend.ps1) runs one backend process on `127.0.0.1:8000` and restarts it if it stops. Tailscale Funnel gives it a public HTTPS address without opening router ports. Run from the repository root:
+[start-backend.ps1](../deploy/home/start-backend.ps1) runs one backend process on `127.0.0.1:8000` and restarts it if it stops, with the interactive API pages turned off. Tailscale Funnel gives it a public HTTPS address without opening router ports. Run from the repository root:
 
 ```powershell
 # Start now, or start hidden at every Windows sign-in
