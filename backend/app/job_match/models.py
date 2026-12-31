@@ -3,7 +3,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 # The frontend checks the same limit in job-match-service.ts.
-MAX_REQUIREMENTS = 25
+MAX_REQUIREMENTS = 40
 Text = Annotated[str, Field(min_length=1)]
 
 

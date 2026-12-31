@@ -11,7 +11,7 @@ from .inference import InferenceError
 
 logger = logging.getLogger(__name__)
 
-# These include the model's thinking. A report can cover 25 requirements.
+# These include the model's thinking. A report can cover 40 requirements.
 MAX_TOKENS = {"chat": 4000, "job_match": 32000}
 # US dollars per million input and output tokens: https://platform.claude.com/docs/en/about-claude/pricing
 PRICES = {

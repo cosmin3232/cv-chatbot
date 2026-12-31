@@ -233,19 +233,19 @@ def test_too_many_requirements_rejected_without_comparison(settings):
     assert len(calls) == 1
 
 
-@pytest.mark.parametrize("count, expected", [(25, 200), (26, 502)])
+@pytest.mark.parametrize("count, expected", [(40, 200), (41, 502)])
 def test_requirement_limit(settings, count, expected):
     job_text = "Full Stack Engineer\n" + "".join(f"Skill number {index} is required.\n" for index in range(count))
     job = {**extraction(), "requirements": [
         {"requirement": f"Skill {index}", "importance": "required", "jobExcerpt": f"Skill number {index} is required."}
         for index in range(count)]}
     report = {"assessments": [{**comparison()["assessments"][3], "requirementId": f"req-{index}"} for index in range(1, count + 1)]}
-    client, _ = scripted_client(settings, [job, report if count == 25 else job])
+    client, _ = scripted_client(settings, [job, report if count == 40 else job])
     with client:
         response = analyze(client, job_text)
     assert response.status_code == expected
     if expected == 200:
-        assert len(response.json()["requirements"]) == 25
+        assert len(response.json()["requirements"]) == 40
 
 
 @pytest.mark.parametrize("upstream, expected", [

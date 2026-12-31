@@ -22,7 +22,7 @@ export type JobMatchReport = {
 };
 
 /** Must match MAX_REQUIREMENTS in backend/app/job_match/models.py. */
-export const MAX_REQUIREMENTS = 25;
+export const MAX_REQUIREMENTS = 40;
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null;
 const isText = (value: unknown): value is string => typeof value === "string" && value.trim().length > 0;
