@@ -247,4 +247,33 @@ Stop-Process -Id (Get-NetTCPConnection -LocalPort 8000 -State Listen).OwningProc
 
 Funnel supports only `ts.net` addresses, so a custom API domain is not possible with it. It replaces `X-Forwarded-For` with the visitor's address, which the per-visitor limits rely on. Cloudflare Tunnel does not fit this API: it ends requests that send nothing for 100 seconds, and chat can take 300. The computer must stay awake, online and signed in. Errors are in `storage/public-backend.log`. Stop the script before developing on port 8000.
 
+### Run it in a container
+
+[compose.yaml](../deploy/home/compose.yaml) runs the same backend in Docker instead of the start script. Docker Desktop is free for personal use. A break-in through the API then reaches only `data/knowledge.md` (read-only), `storage/` and the settings in `.env`, not the rest of the computer. The container runs as an unprivileged user with a read-only filesystem and at most 1 GB of memory. It can still reach the internet, which Claude needs, and so also other devices on your network.
+
+Both use port 8000, so stop the start script first and delete its startup shortcut if you installed it. `data/knowledge.md` must exist before the first start. Run from the repository root:
+
+```powershell
+# Build and start. Run it again to load code or .env changes
+docker compose -f deploy/home/compose.yaml up -d --build
+
+# State and errors
+docker compose -f deploy/home/compose.yaml ps
+docker compose -f deploy/home/compose.yaml logs
+
+# Stop it
+docker compose -f deploy/home/compose.yaml down
+```
+
+Docker restarts the container after a crash and whenever Docker Desktop starts, so turn on **Start Docker Desktop when you sign in** in its settings. Tailscale Funnel stays as above. Edits to `data/knowledge.md` apply without a restart. The container trusts the visitor address only from its own network's gateway, which is where Funnel's requests arrive. `OLLAMA_URL` on `127.0.0.1` points at the container itself, so use Claude or Runpod with this setup.
+
+While the container runs, use the owner commands inside it, because two systems must not open the SQLite database at once:
+
+```powershell
+docker compose -f deploy/home/compose.yaml exec backend python -m app.saved_jobs list
+docker compose -f deploy/home/compose.yaml exec backend python -m app.saved_conversations list
+```
+
+To export an original upload, stop the container (`docker compose -f deploy/home/compose.yaml stop`), run the Windows export command above, which adds the download mark, and start it again with `start`.
+
 Keep Ollama private and expose only the application through HTTPS when deploying. Rate limits and concurrency are process-local, so use one API worker for this configuration. Source references are model-generated text, not independently verified citations. Streaming responses can be added after the basic model quality and latency are measured.

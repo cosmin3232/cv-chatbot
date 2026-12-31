@@ -1,0 +1,5 @@
+# Allow only the code. Never send .env, CV documents or the SQLite archive into an image.
+*
+!pyproject.toml
+!app
+**/__pycache__

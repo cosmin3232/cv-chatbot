@@ -1,0 +1,51 @@
+# Runs the public backend in a container, instead of start-backend.ps1.
+# A break-in then reaches only what is mounted below, not the rest of this computer.
+# See "Run it in a container" in backend/README.md.
+name: cv-chatbot
+
+services:
+  backend:
+    build:
+      context: ../../backend
+      dockerfile: ../deploy/home/Dockerfile
+    restart: unless-stopped
+    env_file: ../../backend/.env
+    environment:
+      API_DOCS: "false"
+      # Requests arrive from this network's gateway, which passes on the visitor address
+      # that Tailscale Funnel sets. The per-visitor limits rely on it.
+      FORWARDED_ALLOW_IPS: 172.30.250.1
+    ports:
+      # Only this computer can reach the port; Tailscale Funnel publishes it over HTTPS.
+      - "127.0.0.1:8000:8000"
+    volumes:
+      # Only the reviewed text, not the CV documents kept beside it.
+      - ../../backend/data/knowledge.md:/srv/backend/data/knowledge.md:ro
+      - ../../backend/storage:/srv/backend/storage
+    networks:
+      - backend
+    # Nothing else is writable, and a hostile document cannot take the computer's memory.
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 1g
+    pids_limit: 200
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=5)"]
+      interval: 30s
+      timeout: 10s
+      start_period: 20s
+    logging:
+      options:
+        max-size: 10m
+        max-file: "3"
+
+networks:
+  backend:
+    ipam:
+      config:
+        - subnet: 172.30.250.0/24
